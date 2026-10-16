@@ -1,0 +1,30 @@
+#  数据库
+spring:
+  application:
+    name: onlineChat
+  datasource:
+    url: jdbc:mysql://localhost:3306/heavyrain
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    username: root
+    password: 241023
+  mail:
+    host: smtp.qq.com
+    port: 465
+    username: 1851569962@qq.com
+    password: mjyfyvujqkoyefhb
+    properties:
+      mail:
+        smtp:
+          auth: true
+          ssl:
+            enable: true
+            required: false
+        debug: true
+
+
+mybatis:
+  configuration:
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+    map-underscore-to-camel-case: true
+
+
