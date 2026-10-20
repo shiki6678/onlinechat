@@ -1,12 +1,16 @@
 package org.example.onlinechat.user.controller;
 
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.example.onlinechat.common.Result;
+import org.example.onlinechat.user.pojo.dto.UpdateProfileDto;
 import org.example.onlinechat.user.service.ProfileService;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestAttribute;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.awt.*;
+import java.io.IOException;
 
 @RestController
 @RequiredArgsConstructor
@@ -21,6 +25,15 @@ public class ProfileController {
     {
         return Result.success(profileService.getProfile(userid));
     }
+
+   @PutMapping(value="/profile/update",consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+   public Result updateProfile
+           (@RequestAttribute("userid")Integer userid,
+            @Valid @RequestPart("profile") UpdateProfileDto profile,
+            @RequestPart(value="avatar",required = false) MultipartFile avatar)
+   throws IOException {
+       return Result.success(profileService.updateProfile(userid,profile,avatar));
+   }
 
 
 }

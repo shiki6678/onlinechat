@@ -20,11 +20,15 @@ spring:
             enable: true
             required: false
         debug: true
-
+  servlet:
+    multipart:
+      max-file-size: 2MB
+      max-request-size: 3MB
 
 mybatis:
   configuration:
     log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
     map-underscore-to-camel-case: true
+
 
 

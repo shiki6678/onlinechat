@@ -3,11 +3,15 @@ package org.example.onlinechat.common.exception;
 import org.example.onlinechat.common.Result;
 
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+
+import java.io.IOException;
 
 
 @RestControllerAdvice
@@ -47,5 +51,20 @@ public class GlobalExceptionHandle {
     public Result handleBadCredentials(BadCredentialsException e) {
         return Result.error("邮箱或密码错误");
     }
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<Result> handleBadInput(IllegalArgumentException e) {
+        return ResponseEntity.badRequest().body(Result.error(e.getMessage()));
+    }
 
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<Result> handleTooLarge(MaxUploadSizeExceededException e) {
+        return ResponseEntity.status(413).body(Result.error("头像不能超过 2 MB"));
+    }
+
+    @ExceptionHandler({IOException.class, IllegalStateException.class})
+    public ResponseEntity<Result> handleUpdateFailure(Exception e) {
+
+        return ResponseEntity.internalServerError()
+                .body(Result.error("资料更新失败，请稍后再试"));
+    }
 }

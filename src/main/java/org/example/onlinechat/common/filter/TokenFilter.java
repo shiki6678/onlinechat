@@ -46,32 +46,33 @@ public class TokenFilter implements Filter {
             return;
         }
 
-
+        Claims claims;
         try{
             //解析令牌
-            Claims claims=JwtUtils.ParserJWT(token);
-            //获取userid
-            Object userid=claims.get("userid");
-            //判断userid是否是Number类型
-            if(!(userid instanceof Number)){
-                writeUnauthorized(resp,"请先登录");
-                return;
-            }
-            //先把userid强转为Number，再转为Integer类型
-            Integer userId=((Number)userid).intValue();
-            /*
-             * 6. 把当前用户 ID 放入本次请求。
-             * 后面的 Controller 可以使用 @RequestAttribute 获取。
-             */
-            req.setAttribute("userid",userId);
-            //令牌没有问题，放行
-            chain.doFilter(req,resp);
+            claims=JwtUtils.ParserJWT(token);
+
         }
         catch(JwtException | IllegalArgumentException e){
 
             writeUnauthorized(resp, "登录状态已失效，请重新登录");
+            return;
         }
-
+        //获取userid
+        Object userid=claims.get("userid");
+        //判断userid是否是Number类型
+        if(!(userid instanceof Number)){
+            writeUnauthorized(resp,"请先登录");
+            return;
+        }
+        //先把userid强转为Number，再转为Integer类型
+        Integer userId=((Number)userid).intValue();
+        /*
+         * 6. 把当前用户 ID 放入本次请求。
+         * 后面的 Controller 可以使用 @RequestAttribute 获取。
+         */
+        req.setAttribute("userid",userId);
+        //令牌没有问题，放行
+        chain.doFilter(req,resp);
 
 }
     private boolean isPublicRequest(HttpServletRequest req)
