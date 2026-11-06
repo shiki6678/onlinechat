@@ -23,7 +23,7 @@ public class LoginService {
     public LoginVo login(LoginDto dto) {
         User user = new User();
         user.setEmail(dto.getEmail());
-        user= loginMapper.findByEmail(user);
+        user= loginMapper.selectByEmail(user);
         if (user == null || !passwordEncoder.matches(dto.getPassword(), user.getPassword())) {
             throw new BadCredentialsException("邮箱或密码错误");
         }

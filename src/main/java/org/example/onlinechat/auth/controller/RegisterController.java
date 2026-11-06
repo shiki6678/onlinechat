@@ -25,8 +25,8 @@ public class RegisterController {
     }
 
     @PostMapping("/email")
-    public void email(@RequestBody@Valid RegisterDto registerDto)//发送邮件
+    public void email(@RequestBody String email)//发送邮件
     {
-        registerService.sendMail(registerDto);
+        registerService.sendMail(email);
     }
 }

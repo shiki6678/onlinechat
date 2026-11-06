@@ -11,6 +11,7 @@ import org.example.onlinechat.auth.pojo.vo.RegisterVo;
 import org.example.onlinechat.config.JwtUtils;
 import org.example.onlinechat.user.pojo.entity.User;
 
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.mail.MailException;
 import org.springframework.mail.javamail.MimeMessagePreparator;
@@ -22,6 +23,7 @@ import org.springframework.stereotype.Service;
 import java.security.SecureRandom;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 @Service
 @RequiredArgsConstructor
@@ -29,11 +31,11 @@ public class RegisterService {
     private final PasswordEncoder passwordEncoder;
     private final RegisterMapper registerMapper;
     private final JavaMailSenderImpl mailSender;
-
+    private final StringRedisTemplate stringRedisTemplate;
 
 
     public RegisterVo register(RegisterDto registerDto) {
-       //sendMail(registerDto.getEmail());
+
         User user = new User();
         user.setUsername(registerDto.getUsername());
         String password =passwordEncoder.encode(registerDto.getPassword());
@@ -51,18 +53,18 @@ public class RegisterService {
 
     }
 
-    public void sendMail(RegisterDto registerDto) {
-        String to = registerDto.getEmail();
+    public void sendMail(String email) {
         String code = String.format("%06d", new SecureRandom().nextInt(1_000_000));
 
         MimeMessagePreparator preparator = mimeMessage -> {
             mimeMessage.setRecipient(
                     Message.RecipientType.TO,
-                    new InternetAddress(to)
+                    new InternetAddress(email)
             );
             mimeMessage.setFrom(
                     new InternetAddress(mailSender.getUsername())
             );
+            stringRedisTemplate.opsForValue().set("code:"+email,code,5, TimeUnit.MINUTES);
             mimeMessage.setText("您的验证码是：" + code + "，5分钟内有效。");
         };
 
