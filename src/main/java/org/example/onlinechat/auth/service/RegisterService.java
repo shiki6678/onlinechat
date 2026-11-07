@@ -5,6 +5,7 @@ import jakarta.mail.Message;
 import jakarta.mail.internet.InternetAddress;
 import lombok.RequiredArgsConstructor;
 import org.example.onlinechat.auth.mapper.RegisterMapper;
+import org.example.onlinechat.auth.pojo.dto.EmailReqDto;
 import org.example.onlinechat.auth.pojo.dto.RegisterDto;
 
 import org.example.onlinechat.auth.pojo.vo.RegisterVo;
@@ -36,6 +37,17 @@ public class RegisterService {
 
     public RegisterVo register(RegisterDto registerDto) {
 
+
+        String cachedCode = stringRedisTemplate.opsForValue()
+                .get("code:" + registerDto.getEmail());
+
+        if (cachedCode == null) {
+            throw new IllegalArgumentException("验证码已过期或未发送，请重新获取");
+        }
+
+        if (!cachedCode.equals(registerDto.getCode())) {
+            throw new IllegalArgumentException("验证码错误");
+        }
         User user = new User();
         user.setUsername(registerDto.getUsername());
         String password =passwordEncoder.encode(registerDto.getPassword());
@@ -49,30 +61,32 @@ public class RegisterService {
         Map<String,Object> map = new HashMap<>();
         map.put("userid",user.getUserId());
         registerVo.setToken(JwtUtils.getJwtSecret(map));
+        stringRedisTemplate.delete("code:" + registerDto.getEmail());
         return registerVo;
 
     }
 
-    public void sendMail(String email) {
+    public void sendMail(EmailReqDto emailReqDto) {
         String code = String.format("%06d", new SecureRandom().nextInt(1_000_000));
 
         MimeMessagePreparator preparator = mimeMessage -> {
             mimeMessage.setRecipient(
                     Message.RecipientType.TO,
-                    new InternetAddress(email)
+                    new InternetAddress(emailReqDto.getEmail())
             );
             mimeMessage.setFrom(
                     new InternetAddress(mailSender.getUsername())
             );
-            stringRedisTemplate.opsForValue().set("code:"+email,code,5, TimeUnit.MINUTES);
+
             mimeMessage.setText("您的验证码是：" + code + "，5分钟内有效。");
         };
 
         try {
             mailSender.send(preparator);
         } catch (MailException exception) {
-            System.err.println("邮件发送失败：" + exception.getMessage());
+            throw new IllegalArgumentException("邮件发送失败，请稍后重试");
         }
+        stringRedisTemplate.opsForValue().set("code:"+emailReqDto.getEmail(),code,5, TimeUnit.MINUTES);
     }
 
 }

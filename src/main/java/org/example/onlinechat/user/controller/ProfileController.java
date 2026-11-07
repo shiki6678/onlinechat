@@ -15,7 +15,7 @@ import java.io.IOException;
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/user")
-public class ProfileController {
+public class  ProfileController {
 
     private final ProfileService profileService;
 
