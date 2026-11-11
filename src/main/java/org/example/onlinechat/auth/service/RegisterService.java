@@ -45,7 +45,7 @@ public class RegisterService {
             throw new IllegalArgumentException("验证码已过期或未发送，请重新获取");
         }
 
-        if (!cachedCode.equals(registerDto.getCode())) {
+        if (!cachedCode.equals(registerDto.getAuthCode())) {
             throw new IllegalArgumentException("验证码错误");
         }
         User user = new User();
@@ -86,7 +86,7 @@ public class RegisterService {
         } catch (MailException exception) {
             throw new IllegalArgumentException("邮件发送失败，请稍后重试");
         }
-        stringRedisTemplate.opsForValue().set("code:"+emailReqDto.getEmail(),code,5, TimeUnit.MINUTES);
+        stringRedisTemplate.opsForValue().set("code:"+emailReqDto.getEmail(),code,5L,TimeUnit.MINUTES);
     }
 
 }
