@@ -65,6 +65,6 @@ public class GlobalExceptionHandle {
     public ResponseEntity<Result> handleUpdateFailure(Exception e) {
 
         return ResponseEntity.internalServerError()
-                .body(Result.error("资料更新失败，请稍后再试"));
+                .body(Result.error("操作，请稍后再试"));
     }
 }

@@ -26,6 +26,8 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
+import static org.example.onlinechat.config.DefaultAvatarUtils.USER_DEFAULT_AVATAR;
+
 @Service
 @RequiredArgsConstructor
 public class RegisterService {
@@ -53,11 +55,12 @@ public class RegisterService {
         String password =passwordEncoder.encode(registerDto.getPassword());
         user.setPassword(password);
         user.setEmail(registerDto.getEmail());
+        user.setAvatar(USER_DEFAULT_AVATAR);
         registerMapper.register(user);
         RegisterVo registerVo = new RegisterVo();
         registerVo.setUsername(user.getUsername());
         registerVo.setUserId(user.getUserId());
-        registerVo.setAvatar(registerMapper.register_avatar(registerVo));
+        registerVo.setAvatar(user.getAvatar());
         Map<String,Object> map = new HashMap<>();
         map.put("userid",user.getUserId());
         registerVo.setToken(JwtUtils.getJwtSecret(map));
