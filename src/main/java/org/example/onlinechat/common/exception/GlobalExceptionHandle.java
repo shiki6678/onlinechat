@@ -43,6 +43,9 @@ public class GlobalExceptionHandle {
         if (msg != null && msg.contains("user.username")) {
             return Result.error("用户名已被占用");
         }
+        if(msg!=null&&msg.contains("bar.bar_name")){
+            return Result.error("吧名已被占用");
+        }
         // 其他唯一索引冲突
         return Result.error("数据已存在，请检查后重试");
     }
