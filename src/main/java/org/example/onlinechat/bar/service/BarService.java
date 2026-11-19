@@ -6,6 +6,7 @@ import org.example.onlinechat.bar.mapper.BarMapper;
 import org.example.onlinechat.bar.pojo.dto.CreateBarDto;
 import org.example.onlinechat.bar.pojo.entity.Bar;
 import org.example.onlinechat.bar.pojo.vo.CreateBarVo;
+import org.example.onlinechat.bar.pojo.vo.GetBarDetailVo;
 import org.springframework.stereotype.Service;
 
 import static org.example.onlinechat.config.DefaultAvatarUtils.BAR_DEFAULT_AVATAR;
@@ -30,5 +31,16 @@ public class BarService {
         createBarVo.setBarBio(bar.getBarBio());
         createBarVo.setBarId(bar.getBarId());
         return createBarVo;
+    }
+
+    public GetBarDetailVo getBarDetail(Integer barId) {
+
+        Bar bar=barMapper.selectById(barId);
+
+        GetBarDetailVo getBarDetailVo=new GetBarDetailVo();
+        getBarDetailVo.setBarAvatar(bar.getBarAvatar());
+        getBarDetailVo.setBarName(bar.getBarName());
+        getBarDetailVo.setBarBio(bar.getBarBio());
+        return getBarDetailVo;
     }
 }

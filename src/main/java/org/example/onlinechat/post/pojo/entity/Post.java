@@ -1,0 +1,24 @@
+package org.example.onlinechat.post.pojo.entity;
+
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableId;
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+import java.time.LocalDateTime;
+
+@Data
+@AllArgsConstructor
+@NoArgsConstructor
+public class Post {
+    @TableId(value = "post_id", type = IdType.AUTO)
+    private Integer postId;
+    private Integer barId;
+    private Integer authorId;
+    private String title;
+    private String content;
+    private Integer status;
+    private LocalDateTime createTime;
+    private LocalDateTime updateTime;
+}

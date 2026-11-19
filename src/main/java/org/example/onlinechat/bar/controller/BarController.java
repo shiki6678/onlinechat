@@ -13,12 +13,16 @@ import org.springframework.web.bind.annotation.*;
 public class BarController {
 
     private final BarService barService;
+
     @PostMapping("/create")
     public Result createBar
-            (@Valid@RequestBody CreateBarDto createBarDto,
-            @RequestAttribute("userid")Integer userid)
-    {
-        return Result.success(barService.createBar(createBarDto,userid));
+            (@Valid @RequestBody CreateBarDto createBarDto,
+             @RequestAttribute("userid") Integer userid) {
+        return Result.success(barService.createBar(createBarDto, userid));
     }
 
+    @GetMapping("/{barId}")
+    public Result getBarDetail(@PathVariable("barId") Integer barId) {
+        return Result.success(barService.getBarDetail(barId));
+    }
 }
