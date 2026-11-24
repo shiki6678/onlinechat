@@ -11,7 +11,7 @@ public class CreatePostDto {
     @NotNull(message = "吧信息不能为空")
     @Positive(message = "吧ID必须为正整数")
     private Integer barId;
-    @Size(max=10,message = "标题不能超过10个字符")
+    @Size(max=30,message = "标题不能超过30个字符")
     @NotBlank(message = "标题不能为空")
     private String title;
     @NotBlank(message = "内容不能为空")

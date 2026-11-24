@@ -1,6 +1,6 @@
 package org.example.onlinechat.post.service;
 
-import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+
 import lombok.RequiredArgsConstructor;
 
 import org.example.onlinechat.bar.mapper.BarMapper;
@@ -33,11 +33,7 @@ public class PostService {
         CreatePostVo createPostVo=new CreatePostVo();
 
         createPostVo.setBarId(post.getBarId());
-        createPostVo.setAuthorId(post.getAuthorId());
         createPostVo.setPostId(post.getPostId());
-        createPostVo.setTitle(post.getTitle());
-        createPostVo.setContent(post.getContent());
-        createPostVo.setCreateTime(post.getCreateTime());
         return createPostVo;
     }
 }

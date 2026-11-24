@@ -8,8 +8,4 @@ import java.time.LocalDateTime;
 public class CreatePostVo {
     private Integer barId;
     private Integer postId;
-    private Integer authorId;
-    private String title;
-    private String content;
-    private LocalDateTime createTime;
 }
