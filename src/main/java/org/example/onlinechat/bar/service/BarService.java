@@ -36,7 +36,9 @@ public class BarService {
     public GetBarDetailVo getBarDetail(Integer barId) {
 
         Bar bar=barMapper.selectById(barId);
-
+        if(bar==null){
+            throw new IllegalStateException("找不到吧信息");
+        }
         GetBarDetailVo getBarDetailVo=new GetBarDetailVo();
         getBarDetailVo.setBarAvatar(bar.getBarAvatar());
         getBarDetailVo.setBarName(bar.getBarName());

@@ -9,6 +9,8 @@ import org.example.onlinechat.post.mapper.PostMapper;
 import org.example.onlinechat.post.pojo.dto.CreatePostDto;
 import org.example.onlinechat.post.pojo.entity.Post;
 import org.example.onlinechat.post.pojo.vo.CreatePostVo;
+import org.example.onlinechat.post.pojo.vo.GetPostDetailVo;
+import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -35,5 +37,16 @@ public class PostService {
         createPostVo.setBarId(post.getBarId());
         createPostVo.setPostId(post.getPostId());
         return createPostVo;
+    }
+
+    public GetPostDetailVo getPostDetail(Integer postId) {
+        Post post=postMapper.selectById(postId);
+        if (post == null || !Integer.valueOf(1).equals(post.getStatus())) {
+            throw new IllegalArgumentException("查找失败，帖子不存在");
+        }
+
+        GetPostDetailVo getPostDetail=new GetPostDetailVo();
+        BeanUtils.copyProperties(post,getPostDetail);
+        return getPostDetail;
     }
 }
