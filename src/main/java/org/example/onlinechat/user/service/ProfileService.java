@@ -1,6 +1,8 @@
 package org.example.onlinechat.user.service;
 
 import lombok.RequiredArgsConstructor;
+import org.example.onlinechat.common.exception.BusinessException;
+import org.example.onlinechat.common.exception.ErrorCode;
 import org.example.onlinechat.config.AliOSSUtils;
 import org.example.onlinechat.user.mapper.ProfileMapper;
 import org.example.onlinechat.user.pojo.dto.UpdateProfileDto;
@@ -11,7 +13,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.io.IOException;
 import java.util.Set;
 
 @Service
@@ -27,7 +28,7 @@ public class ProfileService {
 
         user=profileMapper.getProfile(user);
         if (user == null) {
-            throw new IllegalArgumentException("用户不存在");
+            throw new BusinessException(ErrorCode.USER_NOT_FOUND);
         }
         ProfileVo profileVo=new ProfileVo();
         profileVo.setUserId(user.getUserId());
@@ -39,27 +40,26 @@ public class ProfileService {
         return profileVo;
     }
 
-    public UpdateProfileVo updateProfile(Integer userid,UpdateProfileDto profile, MultipartFile avatar)
-    throws IOException {
+    public UpdateProfileVo updateProfile(Integer userid,UpdateProfileDto profile, MultipartFile avatar) {
 
         User user=new User();
         user.setUserId(userid);
         if (profileMapper.getProfile(user) == null) {
-            throw new IllegalArgumentException("用户不存在");
-        }
-        if (profile.getGender() != null
-                && !Set.of(0, 1, 2).contains(profile.getGender())) {
-            throw new IllegalArgumentException("性别参数不正确");
+            throw new BusinessException(ErrorCode.USER_NOT_FOUND);
         }
         String avatarUrl = null; // null 表示保留数据库中的原头像
         if (avatar != null) {
-            if (avatar.isEmpty()
-                    || avatar.getSize() > 2L * 1024 * 1024) {
-                throw new IllegalArgumentException("头像不能为空且不能超过 2 MB");
+            if (avatar.isEmpty()) {
+                throw new BusinessException(ErrorCode.AVATAR_EMPTY);
             }
-            if (!Set.of("image/jpeg", "image/png", "image/webp", "image/gif")
-                    .contains(avatar.getContentType())) {
-                throw new IllegalArgumentException("头像格式不支持");
+            if (avatar.getSize() > 2L * 1024 * 1024) {
+                throw new BusinessException(ErrorCode.UPLOAD_TOO_LARGE);
+            }
+            String contentType = avatar.getContentType();
+            if (contentType == null
+                    || !Set.of("image/jpeg", "image/png", "image/webp", "image/gif")
+                    .contains(contentType)) {
+                throw new BusinessException(ErrorCode.AVATAR_TYPE_UNSUPPORTED);
             }
             avatarUrl = aliOSSUtils.upload(avatar);
         }
@@ -74,6 +74,9 @@ public class ProfileService {
         User updatedQuery = new User();
         updatedQuery.setUserId(userid);
         User updated = profileMapper.getProfile(updatedQuery);
+        if (updated == null) {
+            throw new BusinessException(ErrorCode.USER_NOT_FOUND);
+        }
 
         UpdateProfileVo vo = new UpdateProfileVo();
         vo.setUsername(updated.getUsername());

@@ -7,6 +7,8 @@ import org.example.onlinechat.bar.pojo.dto.CreateBarDto;
 import org.example.onlinechat.bar.pojo.entity.Bar;
 import org.example.onlinechat.bar.pojo.vo.CreateBarVo;
 import org.example.onlinechat.bar.pojo.vo.GetBarDetailVo;
+import org.example.onlinechat.common.exception.BusinessException;
+import org.example.onlinechat.common.exception.ErrorCode;
 import org.springframework.stereotype.Service;
 
 import static org.example.onlinechat.config.DefaultAvatarUtils.BAR_DEFAULT_AVATAR;
@@ -37,7 +39,7 @@ public class BarService {
 
         Bar bar=barMapper.selectById(barId);
         if(bar==null){
-            throw new IllegalStateException("找不到吧信息");
+            throw new BusinessException(ErrorCode.BAR_NOT_FOUND);
         }
         GetBarDetailVo getBarDetailVo=new GetBarDetailVo();
         getBarDetailVo.setBarAvatar(bar.getBarAvatar());

@@ -7,6 +7,9 @@ import lombok.RequiredArgsConstructor;
 import org.example.onlinechat.auth.mapper.RegisterMapper;
 import org.example.onlinechat.auth.pojo.dto.EmailReqDto;
 import org.example.onlinechat.auth.pojo.dto.RegisterDto;
+import org.example.onlinechat.common.exception.BusinessException;
+import org.example.onlinechat.common.exception.ErrorCode;
+import org.example.onlinechat.common.exception.ExternalServiceException;
 
 import org.example.onlinechat.auth.pojo.vo.RegisterVo;
 import org.example.onlinechat.config.JwtUtils;
@@ -44,11 +47,11 @@ public class RegisterService {
                 .get("code:" + registerDto.getEmail());
 
         if (cachedCode == null) {
-            throw new IllegalArgumentException("验证码已过期或未发送，请重新获取");
+            throw new BusinessException(ErrorCode.VERIFICATION_CODE_EXPIRED);
         }
 
         if (!cachedCode.equals(registerDto.getAuthCode())) {
-            throw new IllegalArgumentException("验证码错误");
+            throw new BusinessException(ErrorCode.VERIFICATION_CODE_INVALID);
         }
         User user = new User();
         user.setUsername(registerDto.getUsername());
@@ -87,7 +90,7 @@ public class RegisterService {
         try {
             mailSender.send(preparator);
         } catch (MailException exception) {
-            throw new IllegalArgumentException("邮件发送失败，请稍后重试");
+            throw new ExternalServiceException(ErrorCode.MAIL_SEND_FAILED);
         }
         stringRedisTemplate.opsForValue().set("code:"+emailReqDto.getEmail(),code,5L,TimeUnit.MINUTES);
     }

@@ -10,7 +10,6 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.awt.*;
-import java.io.IOException;
 
 @RestController
 @RequiredArgsConstructor
@@ -30,8 +29,7 @@ public class  ProfileController {
    public Result updateProfile
            (@RequestAttribute("userid")Integer userid,
             @Valid @RequestPart("profile") UpdateProfileDto profile,
-            @RequestPart(value="avatar",required = false) MultipartFile avatar)
-   throws IOException {
+            @RequestPart(value="avatar",required = false) MultipartFile avatar) {
        return Result.success(profileService.updateProfile(userid,profile,avatar));
    }
 

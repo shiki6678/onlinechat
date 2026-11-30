@@ -3,11 +3,12 @@ package org.example.onlinechat.auth.service;
 import lombok.RequiredArgsConstructor;
 import org.example.onlinechat.auth.mapper.LoginMapper;
 import org.example.onlinechat.auth.pojo.dto.LoginDto;
+import org.example.onlinechat.common.exception.BusinessException;
+import org.example.onlinechat.common.exception.ErrorCode;
 
 import org.example.onlinechat.config.JwtUtils;
 import org.example.onlinechat.auth.pojo.vo.LoginVo;
 import org.example.onlinechat.user.pojo.entity.User;
-import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -25,7 +26,7 @@ public class LoginService {
         user.setEmail(dto.getEmail());
         user= loginMapper.selectByEmail(user);
         if (user == null || !passwordEncoder.matches(dto.getPassword(), user.getPassword())) {
-            throw new BadCredentialsException("邮箱或密码错误");
+            throw new BusinessException(ErrorCode.INVALID_CREDENTIALS);
         }
         LoginVo loginVo = new LoginVo();
         loginVo.setUsername(user.getUsername());

@@ -5,6 +5,8 @@ import lombok.RequiredArgsConstructor;
 
 import org.example.onlinechat.bar.mapper.BarMapper;
 import org.example.onlinechat.bar.pojo.entity.Bar;
+import org.example.onlinechat.common.exception.BusinessException;
+import org.example.onlinechat.common.exception.ErrorCode;
 import org.example.onlinechat.post.mapper.PostMapper;
 import org.example.onlinechat.post.pojo.dto.CreatePostDto;
 import org.example.onlinechat.post.pojo.entity.Post;
@@ -26,7 +28,7 @@ public class PostService {
         post.setTitle(createPostDto.getTitle());
         Bar bar = barMapper.selectById(createPostDto.getBarId());
         if (bar == null) {
-            throw new IllegalArgumentException("同好吧不存在");
+            throw new BusinessException(ErrorCode.BAR_NOT_FOUND);
         }
         int rows=postMapper.insert(post);
         if(rows!=1){
@@ -42,7 +44,7 @@ public class PostService {
     public GetPostDetailVo getPostDetail(Integer postId) {
         Post post=postMapper.selectById(postId);
         if (post == null || !Integer.valueOf(1).equals(post.getStatus())) {
-            throw new IllegalArgumentException("查找失败，帖子不存在");
+            throw new BusinessException(ErrorCode.POST_NOT_FOUND);
         }
 
         GetPostDetailVo getPostDetail=new GetPostDetailVo();

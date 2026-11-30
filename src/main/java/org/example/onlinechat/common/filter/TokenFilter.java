@@ -7,6 +7,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.example.onlinechat.common.Result;
+import org.example.onlinechat.common.exception.ErrorCode;
 import org.example.onlinechat.config.JwtUtils;
 import org.springframework.stereotype.Component;
 
@@ -35,14 +36,14 @@ public class TokenFilter implements Filter {
         }
         String authorization = req.getHeader("Authorization");
         if(authorization==null||!authorization.startsWith("Bearer ")){
-            writeUnauthorized(resp, "请先登录");
+            writeUnauthorized(resp, ErrorCode.AUTH_REQUIRED);
             return;
         }
 
         String token = authorization.substring(7).trim();
 
         if (token.isEmpty()) {
-            writeUnauthorized(resp, "请先登录");
+            writeUnauthorized(resp, ErrorCode.AUTH_REQUIRED);
             return;
         }
 
@@ -54,14 +55,14 @@ public class TokenFilter implements Filter {
         }
         catch(JwtException | IllegalArgumentException e){
 
-            writeUnauthorized(resp, "登录状态已失效，请重新登录");
+            writeUnauthorized(resp, ErrorCode.TOKEN_INVALID);
             return;
         }
         //获取userid
         Object userid=claims.get("userid");
         //判断userid是否是Number类型
         if(!(userid instanceof Number)){
-            writeUnauthorized(resp,"请先登录");
+            writeUnauthorized(resp, ErrorCode.TOKEN_INVALID);
             return;
         }
         //先把userid强转为Number，再转为Integer类型
@@ -98,9 +99,9 @@ public class TokenFilter implements Filter {
 
 
 
-    private void writeUnauthorized(HttpServletResponse resp, String msg)
+    private void writeUnauthorized(HttpServletResponse resp, ErrorCode code)
         throws IOException{
-        Result result=Result.error(msg);
+        Result result=Result.error(code);
         resp.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
         resp.setCharacterEncoding("UTF-8");
         resp.setContentType("application/json;charset=UTF-8");
