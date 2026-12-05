@@ -17,7 +17,7 @@ spring:
     driver-class-name: com.mysql.cj.jdbc.Driver
     username: root
     password: 241023
-
+#qq短信发送
   mail:
     host: smtp.qq.com
     port: 465
@@ -35,7 +35,7 @@ spring:
     multipart:
       max-file-size: 2MB
       max-request-size: 3MB
-
+#mybatis
 mybatis:
   configuration:
     log-impl: org.apache.ibatis.logging.stdout.StdOutImpl

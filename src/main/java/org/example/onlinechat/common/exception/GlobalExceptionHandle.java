@@ -112,6 +112,27 @@ public class GlobalExceptionHandle {
                 .body(Result.error(code, message));
     }
 
+
+    /*
+ 兜底异常处理
+  */
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<Result> handleUnexpectedException(
+            Exception e) throws Exception {
+
+        // 已有 HTTP 状态的框架异常，交回 Spring 处理
+        if (e instanceof ErrorResponse) {
+            throw e;
+        }
+
+        ErrorCode code = ErrorCode.INTERNAL_ERROR;
+
+        return ResponseEntity
+                .status(statusOf(code))
+                .body(Result.error(code));
+    }
+
+
     /*
     处理缺少必需的请求部分
     如:修改资料接口要求 multipart 请求中包含 profile 部分。缺少它时，返回 HTTP 400
@@ -212,23 +233,6 @@ public class GlobalExceptionHandle {
         };
     }
 
-    /*
-    兜底异常处理
-     */
-    @ExceptionHandler(Exception.class)
-    public ResponseEntity<Result> handleUnexpectedException(
-            Exception e) throws Exception {
 
-        // 已有 HTTP 状态的框架异常，交回 Spring 处理
-        if (e instanceof ErrorResponse) {
-            throw e;
-        }
-
-        ErrorCode code = ErrorCode.INTERNAL_ERROR;
-
-        return ResponseEntity
-                .status(statusOf(code))
-                .body(Result.error(code));
-    }
 }
 

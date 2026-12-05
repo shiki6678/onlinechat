@@ -9,6 +9,7 @@ import org.example.onlinechat.user.pojo.dto.UpdateProfileDto;
 import org.example.onlinechat.user.pojo.entity.User;
 import org.example.onlinechat.user.pojo.vo.ProfileVo;
 import org.example.onlinechat.user.pojo.vo.UpdateProfileVo;
+import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -79,11 +80,7 @@ public class ProfileService {
         }
 
         UpdateProfileVo vo = new UpdateProfileVo();
-        vo.setUsername(updated.getUsername());
-        vo.setBio(updated.getBio());
-        vo.setAge(updated.getAge());
-        vo.setGender(updated.getGender());
-        vo.setAvatar(updated.getAvatar());
+        BeanUtils.copyProperties(vo,updated);
         return vo;
     }
 }

@@ -20,12 +20,12 @@ import org.springframework.stereotype.Service;
 public class PostService {
     private final PostMapper postMapper;
     private final BarMapper barMapper;
+
     public CreatePostVo createPost(CreatePostDto createPostDto,Integer userid) {
         Post post=new Post();
+        BeanUtils.copyProperties(createPostDto,post);
         post.setAuthorId(userid);
-        post.setBarId(createPostDto.getBarId());
-        post.setContent(createPostDto.getContent());
-        post.setTitle(createPostDto.getTitle());
+
         Bar bar = barMapper.selectById(createPostDto.getBarId());
         if (bar == null) {
             throw new BusinessException(ErrorCode.BAR_NOT_FOUND);
@@ -35,7 +35,7 @@ public class PostService {
             throw new IllegalStateException("创建帖子失败");
         }
         CreatePostVo createPostVo=new CreatePostVo();
-
+        BeanUtils.copyProperties(createPostVo,post);
         createPostVo.setBarId(post.getBarId());
         createPostVo.setPostId(post.getPostId());
         return createPostVo;

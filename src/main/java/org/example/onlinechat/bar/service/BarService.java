@@ -9,6 +9,7 @@ import org.example.onlinechat.bar.pojo.vo.CreateBarVo;
 import org.example.onlinechat.bar.pojo.vo.GetBarDetailVo;
 import org.example.onlinechat.common.exception.BusinessException;
 import org.example.onlinechat.common.exception.ErrorCode;
+import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
 
 import static org.example.onlinechat.config.DefaultAvatarUtils.BAR_DEFAULT_AVATAR;
@@ -28,10 +29,11 @@ public class BarService {
             throw new IllegalStateException("创建吧失败");
         }
         CreateBarVo createBarVo=new CreateBarVo();
-        createBarVo.setBarName(bar.getBarName());
+        BeanUtils.copyProperties(createBarVo,bar);
+
         createBarVo.setBarAvatar(BAR_DEFAULT_AVATAR);
-        createBarVo.setBarBio(bar.getBarBio());
-        createBarVo.setBarId(bar.getBarId());
+
+
         return createBarVo;
     }
 
@@ -42,9 +44,7 @@ public class BarService {
             throw new BusinessException(ErrorCode.BAR_NOT_FOUND);
         }
         GetBarDetailVo getBarDetailVo=new GetBarDetailVo();
-        getBarDetailVo.setBarAvatar(bar.getBarAvatar());
-        getBarDetailVo.setBarName(bar.getBarName());
-        getBarDetailVo.setBarBio(bar.getBarBio());
+        BeanUtils.copyProperties(getBarDetailVo,bar);
         return getBarDetailVo;
     }
 }
