@@ -35,9 +35,7 @@ public class PostService {
             throw new IllegalStateException("创建帖子失败");
         }
         CreatePostVo createPostVo=new CreatePostVo();
-        BeanUtils.copyProperties(createPostVo,post);
-        createPostVo.setBarId(post.getBarId());
-        createPostVo.setPostId(post.getPostId());
+        BeanUtils.copyProperties(post,createPostVo);
         return createPostVo;
     }
 

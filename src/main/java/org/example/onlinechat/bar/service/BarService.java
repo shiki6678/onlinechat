@@ -29,7 +29,7 @@ public class BarService {
             throw new IllegalStateException("创建吧失败");
         }
         CreateBarVo createBarVo=new CreateBarVo();
-        BeanUtils.copyProperties(createBarVo,bar);
+        BeanUtils.copyProperties(bar,createBarVo);
 
         createBarVo.setBarAvatar(BAR_DEFAULT_AVATAR);
 
@@ -44,7 +44,7 @@ public class BarService {
             throw new BusinessException(ErrorCode.BAR_NOT_FOUND);
         }
         GetBarDetailVo getBarDetailVo=new GetBarDetailVo();
-        BeanUtils.copyProperties(getBarDetailVo,bar);
+        BeanUtils.copyProperties(bar,getBarDetailVo);
         return getBarDetailVo;
     }
 }

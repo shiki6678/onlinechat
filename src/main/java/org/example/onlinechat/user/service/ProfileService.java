@@ -80,7 +80,7 @@ public class ProfileService {
         }
 
         UpdateProfileVo vo = new UpdateProfileVo();
-        BeanUtils.copyProperties(vo,updated);
+        BeanUtils.copyProperties(updated,vo);
         return vo;
     }
 }
