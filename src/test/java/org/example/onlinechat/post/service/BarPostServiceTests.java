@@ -1,0 +1,116 @@
+package org.example.onlinechat.post.service;
+
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.Wrapper;
+import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.example.onlinechat.bar.mapper.BarMapper;
+import org.example.onlinechat.bar.pojo.entity.Bar;
+import org.example.onlinechat.config.DefaultAvatarUtils;
+import org.example.onlinechat.post.mapper.PostMapper;
+import org.example.onlinechat.post.pojo.entity.Post;
+import org.example.onlinechat.post.pojo.vo.GetBarPostsVo;
+import org.example.onlinechat.user.mapper.UserMapper;
+import org.example.onlinechat.user.pojo.entity.User;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+class BarPostServiceTests {
+    @BeforeAll
+    static void initializeTableMetadata() {
+        MapperBuilderAssistant assistant = new MapperBuilderAssistant(
+                new MybatisConfiguration(), "test");
+        assistant.setCurrentNamespace("test");
+        TableInfoHelper.initTableInfo(assistant, Post.class);
+        TableInfoHelper.initTableInfo(assistant, User.class);
+    }
+
+    private final BarMapper barMapper = mock(BarMapper.class);
+    private final PostMapper postMapper = mock(PostMapper.class);
+    private final UserMapper userMapper = mock(UserMapper.class);
+    private final BarPostService service = new BarPostService(
+            barMapper, postMapper, userMapper);
+
+    @Test
+    void batchesAuthorsAndPreservesPostOrderAndPagination() {
+        stubPage(2, 45, List.of(post(30, 3), post(29, 4), post(28, 3)));
+        when(userMapper.selectList(any(Wrapper.class))).thenReturn(List.of(
+                user(4, "作者乙"), user(3, "作者甲")));
+
+        IPage<GetBarPostsVo> result = service.getBarPosts(1, 2);
+
+        assertEquals(2, result.getCurrent());
+        assertEquals(20, result.getSize());
+        assertEquals(45, result.getTotal());
+        assertEquals(3, result.getPages());
+        assertEquals(List.of(30, 29, 28), result.getRecords().stream()
+                .map(GetBarPostsVo::getPostId).toList());
+        assertEquals(List.of(3, 4, 3), result.getRecords().stream()
+                .map(vo -> vo.getAuthor().getUserId()).toList());
+        assertEquals(List.of("作者甲", "作者乙", "作者甲"), result.getRecords().stream()
+                .map(vo -> vo.getAuthor().getUsername()).toList());
+        assertEquals("https://example.com/3.png",
+                result.getRecords().getFirst().getAuthor().getAvatar());
+        verify(userMapper, times(1)).selectList(any(Wrapper.class));
+        verifyNoMoreInteractions(userMapper);
+    }
+
+    @Test
+    void missingAuthorUsesFallbackWithoutDroppingPost() {
+        stubPage(1, 1, List.of(post(12, 3)));
+        when(userMapper.selectList(any(Wrapper.class))).thenReturn(List.of());
+
+        GetBarPostsVo result = service.getBarPosts(1, 1).getRecords().getFirst();
+
+        assertEquals(12, result.getPostId());
+        assertEquals(3, result.getAuthorId());
+        assertEquals(3, result.getAuthor().getUserId());
+        assertEquals("未知用户", result.getAuthor().getUsername());
+        assertEquals(DefaultAvatarUtils.USER_DEFAULT_AVATAR,
+                result.getAuthor().getAvatar());
+    }
+
+    @Test
+    void emptyPageDoesNotQueryUsers() {
+        stubPage(1, 0, List.of());
+
+        IPage<GetBarPostsVo> result = service.getBarPosts(1, 1);
+
+        assertTrue(result.getRecords().isEmpty());
+        assertEquals(0, result.getTotal());
+        assertEquals(20, result.getSize());
+        verifyNoInteractions(userMapper);
+    }
+
+    private void stubPage(int current, long total, List<Post> posts) {
+        when(barMapper.selectById(1)).thenReturn(new Bar());
+        Page<Post> page = new Page<>(current, 20, total);
+        page.setRecords(posts);
+        when(postMapper.selectPage(any(Page.class), any(Wrapper.class)))
+                .thenReturn(page);
+    }
+
+    private Post post(int id, int authorId) {
+        Post post = new Post();
+        post.setPostId(id);
+        post.setBarId(1);
+        post.setAuthorId(authorId);
+        post.setTitle("帖子" + id);
+        return post;
+    }
+
+    private User user(int id, String name) {
+        User user = new User();
+        user.setUserId(id);
+        user.setUsername(name);
+        user.setAvatar("https://example.com/" + id + ".png");
+        return user;
+    }
+}

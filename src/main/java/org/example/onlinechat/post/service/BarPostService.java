@@ -7,17 +7,28 @@ import lombok.RequiredArgsConstructor;
 import org.example.onlinechat.bar.mapper.BarMapper;
 import org.example.onlinechat.common.exception.BusinessException;
 import org.example.onlinechat.common.exception.ErrorCode;
+import org.example.onlinechat.config.DefaultAvatarUtils;
 import org.example.onlinechat.post.mapper.PostMapper;
 import org.example.onlinechat.post.pojo.entity.Post;
 import org.example.onlinechat.post.pojo.vo.GetBarPostsVo;
+import org.example.onlinechat.post.pojo.vo.PostAuthorVo;
+import org.example.onlinechat.user.mapper.UserMapper;
+import org.example.onlinechat.user.pojo.entity.User;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
+
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
 public class BarPostService {
     private final BarMapper barMapper;
     private final PostMapper postMapper;
+    private final UserMapper userMapper;
     public IPage<GetBarPostsVo> getBarPosts(Integer barId, Integer page)
     {
          /*
@@ -56,6 +67,20 @@ public class BarPostService {
                 new Page<Post>(page,20),
                 wrapper
         );//分页查询
+
+        //查询作者对应的信息
+        Set<Integer> authorIds = result.getRecords().stream()
+                .map(Post::getAuthorId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+
+        Map<Integer, User> authors = authorIds.isEmpty()
+                ? Map.of()
+                : userMapper.selectList(new LambdaQueryWrapper<User>()
+                        .select(User::getUserId, User::getUsername, User::getAvatar)
+                        .in(User::getUserId, authorIds))
+                    .stream()
+                    .collect(Collectors.toMap(User::getUserId, Function.identity()));
         /*
         * 流式处理数据，返回集合
         * */
@@ -63,6 +88,18 @@ public class BarPostService {
                 post->{
                     GetBarPostsVo vo = new GetBarPostsVo();
                     BeanUtils.copyProperties(post, vo);
+                    User user = post.getAuthorId() == null
+                            ? null : authors.get(post.getAuthorId());
+                    PostAuthorVo author = new PostAuthorVo();
+                    author.setUserId(post.getAuthorId());
+                    if (user != null) {
+                        author.setUsername(user.getUsername());
+                        author.setAvatar(user.getAvatar());
+                    } else {
+                        author.setUsername("未知用户");
+                        author.setAvatar(DefaultAvatarUtils.USER_DEFAULT_AVATAR);
+                    }
+                    vo.setAuthor(author);
                     return vo;
                 }
 

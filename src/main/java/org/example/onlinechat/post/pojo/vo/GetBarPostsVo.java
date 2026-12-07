@@ -11,4 +11,5 @@ public class GetBarPostsVo {
     private Integer authorId;
     private String title;
     private LocalDateTime createTime;
+    private PostAuthorVo author;
 }
