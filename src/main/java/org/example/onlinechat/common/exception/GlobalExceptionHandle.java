@@ -19,6 +19,7 @@ import java.util.regex.Pattern;
 
 @RestControllerAdvice
 public class GlobalExceptionHandle {
+    //数据库不匹配
     private static final Pattern DUPLICATE_KEY_PATTERN =
             Pattern.compile("for key '([^']+)'\\s*$");
 
@@ -33,7 +34,7 @@ public class GlobalExceptionHandle {
 
         return ResponseEntity
                 .status(statusOf(code))
-                .body(Result.error(code));
+                .body(Result.error(code, e.getMessage()));
     }
 
     /*
@@ -197,6 +198,9 @@ public class GlobalExceptionHandle {
 
             case MAIL_SEND_FAILED,
                  FILE_UPLOAD_FAILED,
+                 CREATE_BAR_FAILED,
+                 CREATE_POST_FAILED,
+                 UPDATE_PROFILE_FAILED,
                  INTERNAL_ERROR -> 500;
         };
     }
