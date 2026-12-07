@@ -8,7 +8,7 @@ import org.apache.ibatis.annotations.Update;
 import org.example.onlinechat.user.pojo.entity.User;
 
 @Mapper
-public interface ProfileMapper extends BaseMapper<User> {
+public interface UserMapper extends BaseMapper<User> {
     @Select("select user_id,username, avatar,bio,gender, age from user where user_id=#{userId}")
     User getProfile(User user);
     @Update("""
