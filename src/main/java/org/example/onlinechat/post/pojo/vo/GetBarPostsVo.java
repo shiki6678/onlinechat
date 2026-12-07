@@ -1,0 +1,14 @@
+package org.example.onlinechat.post.pojo.vo;
+
+import lombok.Data;
+
+import java.time.LocalDateTime;
+
+@Data
+public class GetBarPostsVo {
+    private Integer postId;
+    private Integer barId;
+    private Integer authorId;
+    private String title;
+    private LocalDateTime createTime;
+}

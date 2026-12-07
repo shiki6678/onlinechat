@@ -1,0 +1,23 @@
+# Maven 构建产物
+/target/
+*.class
+
+# IntelliJ IDEA 本机配置
+/.idea/
+*.iml
+
+# 日志
+/logs/
+*.log
+
+# 本机配置与环境变量
+.env
+.env.*
+!.env.example
+/src/main/resources/application-local.yml
+/src/main/resources/application-local.yaml
+/src/main/resources/application-local.properties
+
+# 操作系统文件
+.DS_Store
+Thumbs.db

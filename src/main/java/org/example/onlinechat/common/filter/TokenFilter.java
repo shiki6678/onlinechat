@@ -95,7 +95,8 @@ public class TokenFilter implements Filter {
         // 游客可查看帖子详情、吧详情
         if ("GET".equalsIgnoreCase(method)) {
             return uri.matches("/post/[1-9][0-9]*")
-                    || uri.matches("/bar/[1-9][0-9]*");
+                    || uri.matches("/bar/[1-9][0-9]*")
+                    || uri.matches("/bar/[1-9][0-9]*/posts");
         }
 
         return false;

@@ -32,7 +32,7 @@ public class PostService {
         }
         int rows=postMapper.insert(post);
         if(rows!=1){
-            throw new IllegalStateException("创建帖子失败");
+            throw new BusinessException(ErrorCode.CREATE_POST_FAILED);
         }
         CreatePostVo createPostVo=new CreatePostVo();
         BeanUtils.copyProperties(post,createPostVo);

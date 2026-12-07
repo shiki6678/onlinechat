@@ -26,7 +26,7 @@ public class BarService {
         int rows = barMapper.insert(bar);
 
         if(rows!=1){
-            throw new IllegalStateException("创建吧失败");
+            throw new BusinessException(ErrorCode.CREATE_BAR_FAILED);
         }
         CreateBarVo createBarVo=new CreateBarVo();
         BeanUtils.copyProperties(bar,createBarVo);

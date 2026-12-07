@@ -25,4 +25,6 @@ public class PostController {
     public Result getPostDetail(@PathVariable("postId")Integer postId){
         return Result.success(postService.getPostDetail(postId));
     }
+
+
 }
