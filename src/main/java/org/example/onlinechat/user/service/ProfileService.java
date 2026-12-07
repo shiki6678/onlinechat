@@ -4,7 +4,8 @@ import lombok.RequiredArgsConstructor;
 import org.example.onlinechat.common.exception.BusinessException;
 import org.example.onlinechat.common.exception.ErrorCode;
 import org.example.onlinechat.config.AliOSSUtils;
-import org.example.onlinechat.user.mapper.ProfileMapper;
+
+import org.example.onlinechat.user.mapper.UserMapper;
 import org.example.onlinechat.user.pojo.dto.UpdateProfileDto;
 import org.example.onlinechat.user.pojo.entity.User;
 import org.example.onlinechat.user.pojo.vo.ProfileVo;
@@ -20,7 +21,7 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class ProfileService {
 
-    private final ProfileMapper profileMapper;
+    private final UserMapper profileMapper;
     @Autowired
     AliOSSUtils aliOSSUtils;
     public ProfileVo getProfile(Integer userid) {

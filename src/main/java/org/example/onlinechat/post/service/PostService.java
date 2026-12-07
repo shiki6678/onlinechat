@@ -7,11 +7,15 @@ import org.example.onlinechat.bar.mapper.BarMapper;
 import org.example.onlinechat.bar.pojo.entity.Bar;
 import org.example.onlinechat.common.exception.BusinessException;
 import org.example.onlinechat.common.exception.ErrorCode;
+import org.example.onlinechat.config.DefaultAvatarUtils;
 import org.example.onlinechat.post.mapper.PostMapper;
 import org.example.onlinechat.post.pojo.dto.CreatePostDto;
 import org.example.onlinechat.post.pojo.entity.Post;
 import org.example.onlinechat.post.pojo.vo.CreatePostVo;
 import org.example.onlinechat.post.pojo.vo.GetPostDetailVo;
+import org.example.onlinechat.post.pojo.vo.PostAuthorVo;
+import org.example.onlinechat.user.mapper.UserMapper;
+import org.example.onlinechat.user.pojo.entity.User;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
 
@@ -20,7 +24,7 @@ import org.springframework.stereotype.Service;
 public class PostService {
     private final PostMapper postMapper;
     private final BarMapper barMapper;
-
+    private final UserMapper userMapper;
     public CreatePostVo createPost(CreatePostDto createPostDto,Integer userid) {
         Post post=new Post();
         BeanUtils.copyProperties(createPostDto,post);
@@ -47,6 +51,18 @@ public class PostService {
 
         GetPostDetailVo getPostDetail=new GetPostDetailVo();
         BeanUtils.copyProperties(post,getPostDetail);
+
+        User user=userMapper.selectById(post.getAuthorId());
+        PostAuthorVo author=new PostAuthorVo();
+        author.setUserId(post.getAuthorId());
+        if (user != null) {
+            author.setUsername(user.getUsername());
+            author.setAvatar(user.getAvatar());
+        } else {
+            author.setUsername("未知用户");
+            author.setAvatar(DefaultAvatarUtils.USER_DEFAULT_AVATAR);
+        }
+        getPostDetail.setAuthor(author);
         return getPostDetail;
     }
 }
