@@ -4,9 +4,11 @@ package org.example.onlinechat.post.controller;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
+import org.example.onlinechat.common.LoginUser;
 import org.example.onlinechat.common.Result;
 import org.example.onlinechat.post.pojo.dto.CreatePostDto;
 import org.example.onlinechat.post.service.PostService;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 
 import org.springframework.web.bind.annotation.*;
 
@@ -18,8 +20,8 @@ public class PostController {
 
     @PostMapping("/create")
     public Result createPost(@Valid @RequestBody CreatePostDto createPostDto,
-                             @RequestAttribute("userid") Integer userid) {
-        return Result.success(postService.createPost(createPostDto, userid));
+                             @AuthenticationPrincipal LoginUser loginUser) {
+        return Result.success(postService.createPost(createPostDto, loginUser.userId()));
     }
     @GetMapping("/{postId}")
     public Result getPostDetail(@PathVariable("postId")Integer postId){

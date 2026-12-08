@@ -4,7 +4,9 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.example.onlinechat.bar.pojo.dto.CreateBarDto;
 import org.example.onlinechat.bar.service.BarService;
+import org.example.onlinechat.common.LoginUser;
 import org.example.onlinechat.common.Result;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -17,8 +19,8 @@ public class BarController {
     @PostMapping("/create")
     public Result createBar
             (@Valid @RequestBody CreateBarDto createBarDto,
-             @RequestAttribute("userid") Integer userid) {
-        return Result.success(barService.createBar(createBarDto, userid));
+             @AuthenticationPrincipal LoginUser loginUser) {
+        return Result.success(barService.createBar(createBarDto, loginUser.userId()));
     }
 
     @GetMapping("/{barId}")
