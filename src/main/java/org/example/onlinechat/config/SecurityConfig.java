@@ -7,6 +7,7 @@ import org.example.onlinechat.common.exception.ErrorCode;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -65,6 +66,9 @@ public class SecurityConfig {
             ObjectMapper objectMapper) {
 
         http
+                // 统一禁止缓存安全接口响应，Controller只负责参数与调用。
+                .headers(headers -> headers.cacheControl(Customizer.withDefaults()))
+
                 // 从登录时使用的同一个Repository恢复身份
                 .securityContext(context -> context
                         .securityContextRepository(securityContextRepository)
@@ -94,6 +98,7 @@ public class SecurityConfig {
 
                         .requestMatchers(
                                 HttpMethod.GET,
+                                "/auth/me",
                                 "/auth/csrf",
                                 "/bar/{barId}",
                                 "/bar/{barId}/posts",
