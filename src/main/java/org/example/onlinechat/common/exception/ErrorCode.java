@@ -8,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 public enum ErrorCode {
     REQUEST_INVALID("请求格式或参数不正确"),
     VALIDATION_FAILED("参数校验失败"),
+    NO_PERMISSION("无权操作"),
     INVALID_CREDENTIALS("邮箱或密码错误"),
     AUTH_REQUIRED("请先登录"),
     TOKEN_INVALID("登录状态已失效，请重新登录"),
