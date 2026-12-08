@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
 
 import tools.jackson.databind.ObjectMapper;
 import java.io.IOException;
-@Component
+
 @RequiredArgsConstructor
 public class TokenFilter implements Filter {
 

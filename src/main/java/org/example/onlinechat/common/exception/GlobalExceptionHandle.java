@@ -181,7 +181,9 @@ public class GlobalExceptionHandle {
                  AVATAR_EMPTY,
                  AVATAR_TYPE_UNSUPPORTED -> 400;
 
-            case NO_PERMISSION -> 403;
+            case NO_PERMISSION,
+                 CSRF_INVALID -> 403;
+
 
             case INVALID_CREDENTIALS,
                  AUTH_REQUIRED,

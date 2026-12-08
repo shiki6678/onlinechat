@@ -1,16 +1,29 @@
 package org.example.onlinechat.config;
 
+import jakarta.servlet.DispatcherType;
+import jakarta.servlet.http.HttpServletResponse;
+import org.example.onlinechat.common.Result;
+import org.example.onlinechat.common.exception.ErrorCode;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.session.ChangeSessionIdAuthenticationStrategy;
 import org.springframework.security.web.authentication.session.CompositeSessionAuthenticationStrategy;
 import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfAuthenticationStrategy;
+import org.springframework.security.web.csrf.CsrfException;
 import org.springframework.security.web.csrf.CsrfTokenRepository;
 import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
+import org.springframework.security.web.savedrequest.NullRequestCache;
+import tools.jackson.databind.ObjectMapper;
 
+import java.io.IOException;
 import java.util.List;
 
 @Configuration
@@ -40,4 +53,106 @@ public class SecurityConfig {
                 )
         );
     }
+
+    /*
+    * 在进入controller之前拦截请求
+    * */
+    @Bean
+    public SecurityFilterChain securityFilterChain(
+            HttpSecurity http,
+            SecurityContextRepository securityContextRepository,
+            CsrfTokenRepository csrfTokenRepository,
+            ObjectMapper objectMapper) {
+
+        http
+                // 从登录时使用的同一个Repository恢复身份
+                .securityContext(context -> context
+                        .securityContextRepository(securityContextRepository)
+                        .requireExplicitSave(true)
+                )
+
+                // 有需要时才创建Session
+                .sessionManagement(session -> session
+                        .sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED)
+                )
+
+                // 保留CSRF保护，使用已有的Token存储组件
+                .csrf(csrf -> csrf
+                        .csrfTokenRepository(csrfTokenRepository)
+                )
+
+                // 接口访问规则
+                .authorizeHttpRequests(auth -> auth
+                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/login",
+                                "/register",
+                                "/register/email"
+                        ).permitAll()
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/auth/csrf",
+                                "/bar/{barId}",
+                                "/bar/{barId}/posts",
+                                "/post/{postId}"
+                        ).permitAll()
+
+                        .anyRequest().authenticated()
+                )
+
+                // API返回JSON，不使用默认登录页面
+                .formLogin(AbstractHttpConfigurer::disable)
+                .httpBasic(AbstractHttpConfigurer::disable)
+
+                // 不保存需要跳转回去的请求
+                .requestCache(cache -> cache
+                        .requestCache(new NullRequestCache())
+                )
+
+                // 退出接口稍后统一配置
+                .logout(AbstractHttpConfigurer::disable)
+
+                .exceptionHandling(errors -> errors
+                        .authenticationEntryPoint((request, response, exception) -> {
+                            writeSecurityError(
+                                    response, 401,
+                                    ErrorCode.AUTH_REQUIRED, objectMapper
+                            );
+                        })
+
+                        .accessDeniedHandler((request, response, exception) -> {
+                            ErrorCode code = exception instanceof CsrfException
+                                    ? ErrorCode.CSRF_INVALID
+                                    : ErrorCode.NO_PERMISSION;
+
+                            writeSecurityError(
+                                    response, 403, code, objectMapper
+                            );
+                        })
+                );
+
+        return http.build();
+    }
+
+
+
+    private void writeSecurityError(
+            HttpServletResponse response,
+            int status,
+            ErrorCode code,
+            ObjectMapper objectMapper) throws IOException {
+
+        response.setStatus(status);
+        response.setContentType("application/json");
+        response.setCharacterEncoding("UTF-8");
+
+        objectMapper.writeValue(
+                response.getOutputStream(),
+                Result.error(code)
+        );
+    }
+
 }
