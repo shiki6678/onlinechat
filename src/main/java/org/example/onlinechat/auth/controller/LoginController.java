@@ -1,6 +1,8 @@
 package org.example.onlinechat.auth.controller;
 
 
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.example.onlinechat.auth.pojo.dto.LoginDto;
@@ -16,8 +18,10 @@ public class LoginController {
     //
     private final LoginService loginService;
     @PostMapping("/login")
-    public Result login(@RequestBody@Valid LoginDto dto){
+    public Result login(   @Valid @RequestBody LoginDto dto,
+                           HttpServletRequest request,
+                           HttpServletResponse response){
 
-         return Result.success(loginService.login(dto));
+         return Result.success(loginService.login(dto,request,response));
     }
 }

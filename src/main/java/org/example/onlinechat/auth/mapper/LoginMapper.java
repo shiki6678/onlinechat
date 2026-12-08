@@ -9,7 +9,11 @@ import org.example.onlinechat.user.pojo.entity.User;
 @Mapper
 public interface LoginMapper extends BaseMapper<User> {
 
-    @Select("select password,avatar,username,user_id from user where email=#{email}")
+    @Select("""
+    SELECT user_id, email, password, status
+    FROM user
+    WHERE email = #{email}
+    """)
     User selectByEmail(User user);
 
 }
