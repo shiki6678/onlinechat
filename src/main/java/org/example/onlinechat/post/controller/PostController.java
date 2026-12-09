@@ -42,4 +42,11 @@ public class PostController {
         postService.deletePost(postId, loginUser);
         return Result.success();
     }
+
+    @PatchMapping("/{postId}/restore")
+    public Result restorePost(@PathVariable Integer postId,
+                              @AuthenticationPrincipal LoginUser loginUser) {
+        postService.restorePost(postId, loginUser);
+        return Result.success();
+    }
 }

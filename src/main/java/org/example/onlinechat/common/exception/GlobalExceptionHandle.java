@@ -194,6 +194,7 @@ public class GlobalExceptionHandle {
                  POST_NOT_FOUND -> 404;
 
             case EMAIL_ALREADY_EXISTS,
+                 POST_STATE_CONFLICT,
                  USERNAME_ALREADY_EXISTS,
                  BAR_NAME_ALREADY_EXISTS,
                  DATA_CONFLICT -> 409;

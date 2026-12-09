@@ -1,6 +1,6 @@
-# 帖子详情可见性、隐藏与永久删除
+# 帖子详情可见性、隐藏、恢复公开与永久删除
 
-更新日期：2026-12-09。对应隐藏与永久删除计划的阶段 2～3，前后端配套 review 和启用。
+更新日期：2026-12-09。记录帖子详情与作者操作契约；恢复公开先交付后端，前端单独 review 接入。
 
 ## 状态与读取范围
 
@@ -13,7 +13,13 @@
 
 本人判定来自 `@AuthenticationPrincipal LoginUser` 的 ID 与帖子 authorId 的值相等比较，不接受查询参数指定当前访问者。查询允许游客经过安全过滤链，含身份相关结果的响应沿用 `Cache-Control: no-store`。
 
-`GET /post/{postId}` 保留正文、作者等已有字段，并返回整数 status、布尔值 canHide 与 canDelete。只有当前会话为作者、帖子正常、作者展示记录存在且状态为正常时，canHide=true；隐藏帖的 canHide=false。可读详情的作者身份及作者记录有效时 canDelete=true，因此公开和隐藏帖都可以展示永久删除按钮。canHide 与 canDelete 是两个独立权限，屏蔽和其他状态仍然不会返回详情。
+`GET /post/{postId}` 保留正文、作者等已有字段，并返回整数 status，以及布尔值 canHide、canRestore、canDelete。三个权限分别处理，不从某个权限推断另一个。屏蔽和其他状态仍然不会返回详情。
+
+| 访问场景 | canHide | canRestore | canDelete |
+| --- | --- | --- | --- |
+| 作者查看公开帖（作者记录存在且账号正常） | true | false | true |
+| 作者查看隐藏帖（作者记录存在且账号正常） | false | true | true |
+| 游客或他人查看公开帖 | false | false | false |
 
 ## 隐藏操作
 
@@ -33,6 +39,35 @@ MyBatis-Plus 使用 `update(null, wrapper)`，不回写整条实体；检查影�
 
 成功响应为 `{code: 1, msg: "success", data: null}`。帖子行与正文继续保留，作者可重新读取详情；吧内公开列表和他人主页不会显示该帖子，作者主页的 1/2 范围继续包含它。
 
+## 恢复公开操作
+
+```http
+PATCH /post/12/restore
+```
+
+无请求体，需要 Session 和 CSRF。Controller 只接收 postId、会话身份并调用 `PostService.restorePost`，不接受前端决定作者身份或目标状态。Service 校验参数、记录存在且状态允许操作、当前用户为作者，且帖子确实处于隐藏状态，再执行：
+
+```sql
+UPDATE post
+SET status = 1
+WHERE post_id = ? AND author_id = ? AND status = 2;
+```
+
+使用 `update(null, wrapper)` 只更新状态，要求影响行数为1。成功返回 `{code: 1, msg: "success", data: null}`；正文及其他字段保留，游客/他人随后可以读取详情和公开列表。作者重新查询详情时 canHide=true、canRestore=false、canDelete=true。
+
+| HTTP | errorCode | 情况 |
+| --- | --- | --- |
+| 400 | VALIDATION_FAILED / REQUEST_INVALID | ID 非法、非整数或超出 Integer 范围 |
+| 401 | AUTH_REQUIRED | 没有有效登录身份；缺少 CSRF 也可能先被过滤为403 |
+| 403 | CSRF_INVALID / NO_PERMISSION | 凭证不正确或不是作者 |
+| 404 | POST_NOT_FOUND | 记录缺失、管理员屏蔽或其他不可见状态 |
+| 409 | POST_STATE_CONFLICT | 已经公开，或条件更新时状态/记录发生变化，需刷新后重试 |
+| 500 | UPDATE_FAILED 等 | 非预期的更新结果或数据库错误 |
+
+管理员屏蔽0不能恢复，其他状态和null也不能恢复。更新前是隐藏帖、执行时已被管理员屏蔽或被删除，会因 status=2 条件不满足而拒绝，不覆盖新状态。重复恢复不会再次更新或报告新的成功。按钮权限只控制展示，接口独立执行这些校验。
+
+当前完成恢复公开的后端步骤，前端恢复按钮和交互尚未接入；不通过真实业务数据验证写入。
+
 ## 永久删除操作
 
 ```http
@@ -49,7 +84,7 @@ DELETE FROM post WHERE post_id = ? AND author_id = ?;
 
 成功必须影响 1 行。帖子不存在或已经被并发删除返回 404 POST_NOT_FOUND；非作者 403 NO_PERMISSION；未登录与 CSRF 失败沿用安全过滤链；非法参数 400；异常的影响行数返回 500 DELETE_POST_FAILED。操作失败不回退为隐藏、不伪造成功。
 
-成功返回 `{code: 1, msg: "success", data: null}`，后续任意身份查询该详情均为 404，列表也不能再次查询到已移除行。不增加回收站、缓冲期或恢复公开接口。
+成功返回 `{code: 1, msg: "success", data: null}`，后续任意身份查询该详情均为 404，列表也不能再次查询到已移除行。不增加回收站或缓冲期；恢复公开仅适用于仍然存在的隐藏帖，不能恢复永久删除记录。
 
 ## 前端配套
 
@@ -61,6 +96,8 @@ PATCH 返回 404 时重新读取：此前已隐藏的帖子仍对作者可见，
 
 ## 验证
 
-`PostVisibilityTests` 从隐藏阶段的 20 项扩展到 32 项，通过真实 Controller、Service 和安全链配合内存 Mapper，补充物理移除、指定帖子/作者范围、权限、参数/CSRF、重复/并发删除与后续详情 404。全部现有 7 个后端测试类共 93 项通过；未更改依赖，沿用 JDK 25 的现有 Mockito agent 预加载方式。
+永久删除阶段的 `PostVisibilityTests` 从20项扩展到32项，通过真实 Controller、Service 和安全链配合内存 Mapper，补充物理移除、指定帖子/作者范围、权限、参数/CSRF、重复/并发删除与后续详情404；当时7个后端测试类共93项通过。未更改依赖，沿用 JDK 25 的现有 Mockito agent 预加载方式。
 
 前端隐藏套件 18 组、永久删除套件 20 组，全部 12 套测试及构建通过。测试使用隔离内存数据或模拟 HTTP，不修改真实数据库；真实 MySQL 和浏览器隐藏/永久删除联调尚未执行。
+
+恢复公开阶段在 `PostVisibilityTests` 新增14项回归，覆盖作者与非作者、Session/CSRF、公开/隐藏/屏蔽等状态、权限标记、条件更新范围、并发屏蔽、重复请求、参数校验及正文保留。该类46项及全部7个后端测试类共107项通过，失败/错误为0，差异检查通过。验证使用真实 Controller、Service、安全过滤链和隔离内存 Mapper，不修改真实帖子；新增接口的实际 MySQL 写入和浏览器流程尚未验收。

@@ -87,6 +87,8 @@ public class PostService {
                 && Integer.valueOf(1).equals(user.getStatus());
 
         getPostDetail.setCanHide(canHide);
+        getPostDetail.setCanRestore(isSelf && Integer.valueOf(2).equals(post.getStatus())
+                && user != null && Integer.valueOf(1).equals(user.getStatus()));
         getPostDetail.setCanDelete(isSelf && user != null && Integer.valueOf(1).equals(user.getStatus()));
         getPostDetail.setAuthor(author);
         return getPostDetail;
@@ -148,6 +150,40 @@ public class PostService {
         }
         if (rows != 1) {
             throw new BusinessException(ErrorCode.DELETE_POST_FAILED);
+        }
+    }
+
+    public void restorePost(Integer postId, LoginUser loginUser) {
+        Integer userId = loginUser == null ? null : loginUser.userId();
+        if (userId == null) {
+            throw new BusinessException(ErrorCode.AUTH_REQUIRED);
+        }
+        if (postId == null || postId <= 0) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED);
+        }
+        Post post = postMapper.selectById(postId);
+        if (post == null || (!Integer.valueOf(1).equals(post.getStatus())
+                && !Integer.valueOf(2).equals(post.getStatus()))) {
+            throw new BusinessException(ErrorCode.POST_NOT_FOUND);
+        }
+        if (!userId.equals(post.getAuthorId())) {
+            throw new BusinessException(ErrorCode.NO_PERMISSION);
+        }
+        if (!Integer.valueOf(2).equals(post.getStatus())) {
+            throw new BusinessException(ErrorCode.POST_STATE_CONFLICT);
+        }
+
+        // 必须仍是作者自己的隐藏帖；并发屏蔽或删除不能被恢复操作覆盖。
+        int rows = postMapper.update(null, Wrappers.<Post>lambdaUpdate()
+                .set(Post::getStatus, 1)
+                .eq(Post::getPostId, postId)
+                .eq(Post::getAuthorId, userId)
+                .eq(Post::getStatus, 2));
+        if (rows == 0) {
+            throw new BusinessException(ErrorCode.POST_STATE_CONFLICT);
+        }
+        if (rows != 1) {
+            throw new BusinessException(ErrorCode.UPDATE_FAILED);
         }
     }
 }

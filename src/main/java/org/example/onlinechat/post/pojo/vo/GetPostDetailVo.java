@@ -15,5 +15,6 @@ public class GetPostDetailVo {
     private PostAuthorVo author;
     private Integer status;
     private Boolean canHide;
+    private Boolean canRestore;
     private Boolean canDelete;
 }

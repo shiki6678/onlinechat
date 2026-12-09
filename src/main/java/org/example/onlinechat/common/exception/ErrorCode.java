@@ -17,6 +17,7 @@ public enum ErrorCode {
     USER_NOT_FOUND("用户不存在"),
     BAR_NOT_FOUND("同好吧不存在"),
     POST_NOT_FOUND("帖子不存在或不可见"),
+    POST_STATE_CONFLICT("帖子状态已变化，请刷新后重试"),
 
     EMAIL_ALREADY_EXISTS("邮箱已被注册"),
     USERNAME_ALREADY_EXISTS("用户名已被占用"),

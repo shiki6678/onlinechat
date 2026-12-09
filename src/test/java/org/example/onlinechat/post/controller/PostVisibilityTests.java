@@ -7,6 +7,8 @@ import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.example.onlinechat.bar.mapper.BarMapper;
 import org.example.onlinechat.common.LoginUser;
+import org.example.onlinechat.common.exception.BusinessException;
+import org.example.onlinechat.common.exception.ErrorCode;
 import org.example.onlinechat.common.exception.GlobalExceptionHandle;
 import org.example.onlinechat.config.SecurityConfig;
 import org.example.onlinechat.post.mapper.PostMapper;
@@ -90,6 +92,7 @@ class PostVisibilityTests {
                 .andExpect(header().string("Cache-Control", containsString("no-store")))
                 .andExpect(jsonPath("$.data.status").value(1))
                 .andExpect(jsonPath("$.data.canHide").value(viewerId == 3))
+                .andExpect(jsonPath("$.data.canRestore").value(false))
                 .andExpect(jsonPath("$.data.canDelete").value(viewerId == 3));
     }
 
@@ -107,6 +110,7 @@ class PostVisibilityTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value(2))
                 .andExpect(jsonPath("$.data.canHide").value(false))
+                .andExpect(jsonPath("$.data.canRestore").value(true))
                 .andExpect(jsonPath("$.data.canDelete").value(true))
                 .andExpect(jsonPath("$.data.content").value("正文12"));
         mvc.perform(get("/post/12")).andExpect(status().isNotFound());
@@ -253,6 +257,120 @@ class PostVisibilityTests {
         assertTrue(POSTS.containsKey(13));
     }
 
+    @Test
+    void restoreOnlyPublishesTheTargetHiddenPostAndRefreshesPermissions() throws Exception {
+        POSTS.get(12).setStatus(2);
+        POSTS.get(13).setStatus(2);
+        POSTS.get(14).setStatus(2);
+        mvc.perform(get("/post/12").session(session(3)))
+                .andExpect(jsonPath("$.data.canRestore").value(true));
+        mvc.perform(patch("/post/12/restore").session(session(3)).with(csrf())
+                        .param("authorId", "9").param("status", "0"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(1));
+        assertEquals(1, POSTS.get(12).getStatus());
+        assertEquals(2, POSTS.get(13).getStatus());
+        assertEquals(2, POSTS.get(14).getStatus());
+        assertEquals("正文12", POSTS.get(12).getContent());
+        assertEquals(3, POSTS.size());
+        assertEquals(0, deletes);
+        mvc.perform(get("/post/12"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value(1))
+                .andExpect(jsonPath("$.data.canRestore").value(false));
+        mvc.perform(get("/post/12").session(session(3)))
+                .andExpect(jsonPath("$.data.canHide").value(true))
+                .andExpect(jsonPath("$.data.canRestore").value(false))
+                .andExpect(jsonPath("$.data.canDelete").value(true));
+    }
+
+    @Test
+    void onlyTheAuthorCanRestore() throws Exception {
+        POSTS.get(12).setStatus(2);
+        mvc.perform(patch("/post/12/restore").session(session(9)).with(csrf())
+                        .param("authorId", "3").param("canRestore", "true"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value("NO_PERMISSION"));
+        assertEquals(0, updates);
+        assertEquals(2, POSTS.get(12).getStatus());
+    }
+
+    @Test
+    void restoreRequiresAuthenticationAndCsrf() throws Exception {
+        POSTS.get(12).setStatus(2);
+        mvc.perform(patch("/post/12/restore").with(csrf())).andExpect(status().isUnauthorized());
+        mvc.perform(patch("/post/12/restore").session(session(3)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value("CSRF_INVALID"));
+        assertEquals(0, updates);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 3})
+    void blockedOrUnknownStatusesCannotBeRestoredByOwner(int postStatus) throws Exception {
+        POSTS.get(12).setStatus(postStatus);
+        mvc.perform(patch("/post/12/restore").session(session(3)).with(csrf()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode").value("POST_NOT_FOUND"));
+        assertEquals(0, updates);
+        assertEquals(postStatus, POSTS.get(12).getStatus());
+    }
+
+    @Test
+    void nullStatusCannotBeRestored() throws Exception {
+        POSTS.get(12).setStatus(null);
+        mvc.perform(patch("/post/12/restore").session(session(3)).with(csrf()))
+                .andExpect(status().isNotFound());
+        assertEquals(0, updates);
+    }
+
+    @Test
+    void restoringAnAlreadyPublicPostIsAConflictWithoutAnotherWrite() throws Exception {
+        mvc.perform(patch("/post/12/restore").session(session(3)).with(csrf()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("POST_STATE_CONFLICT"));
+        assertEquals(0, updates);
+        POSTS.get(12).setStatus(2);
+        mvc.perform(patch("/post/12/restore").session(session(3)).with(csrf())).andExpect(status().isOk());
+        mvc.perform(patch("/post/12/restore").session(session(3)).with(csrf())).andExpect(status().isConflict());
+        assertEquals(1, updates);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "-1", "abc", "2147483648"})
+    void invalidIdsCannotRestore(String id) throws Exception {
+        mvc.perform(patch("/post/" + id + "/restore").session(session(3)).with(csrf()))
+                .andExpect(status().isBadRequest());
+        assertEquals(0, updates);
+    }
+
+    @Test
+    void missingPostCannotRestore() throws Exception {
+        mvc.perform(patch("/post/999/restore").session(session(3)).with(csrf()))
+                .andExpect(status().isNotFound());
+        assertEquals(0, updates);
+    }
+
+    @Test
+    void concurrentModerationCannotBeOverwrittenByRestore() throws Exception {
+        POSTS.get(12).setStatus(2);
+        concurrentChange = true;
+        mvc.perform(patch("/post/12/restore").session(session(3)).with(csrf()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("POST_STATE_CONFLICT"));
+        assertEquals(0, POSTS.get(12).getStatus());
+        assertEquals(1, POSTS.get(13).getStatus());
+    }
+
+    @Test
+    void serviceChecksNullIdentityAndIdWithoutUpdating() {
+        PostService service = context.getBean(PostService.class);
+        assertEquals(ErrorCode.AUTH_REQUIRED, assertThrows(BusinessException.class,
+                () -> service.restorePost(12, null)).getErrorCode());
+        assertEquals(ErrorCode.VALIDATION_FAILED, assertThrows(BusinessException.class,
+                () -> service.restorePost(null, new LoginUser(3))).getErrorCode());
+        assertEquals(0, updates);
+    }
+
     private static Post post(int id, int authorId, int status) {
         Post post = new Post(); post.setPostId(id); post.setAuthorId(authorId); post.setBarId(7);
         post.setStatus(status); post.setTitle("帖子" + id); post.setContent("正文" + id); return post;
@@ -306,12 +424,12 @@ class PostVisibilityTests {
                 int postId = condition(wrapper, "post_id");
                 int authorId = condition(wrapper, "author_id");
                 int status = condition(wrapper, "status");
-                assertEquals(1, status);
                 String set = wrapper.getSqlSet();
                 var matcher = Pattern.compile("status=#\\{ew\\.paramNameValuePairs\\.(\\w+)\\}").matcher(set);
                 assertTrue(matcher.matches(), "Only status may be updated");
                 int nextStatus = (Integer) wrapper.getParamNameValuePairs().get(matcher.group(1));
-                assertEquals(2, nextStatus);
+                assertTrue((status == 1 && nextStatus == 2) || (status == 2 && nextStatus == 1),
+                        "Only hide 1->2 or restore 2->1 may update the row");
                 Post post = POSTS.get(postId);
                 if (concurrentChange) post.setStatus(0);
                 if (post.getAuthorId() != authorId || !Integer.valueOf(status).equals(post.getStatus())) return 0;
