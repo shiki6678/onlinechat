@@ -13,4 +13,5 @@ public class GetPostDetailVo {
     private String content;
     private LocalDateTime createTime;
     private PostAuthorVo author;
+    private Boolean canDelete;
 }

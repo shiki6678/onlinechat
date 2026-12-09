@@ -24,8 +24,9 @@ public class PostController {
         return Result.success(postService.createPost(createPostDto, loginUser.userId()));
     }
     @GetMapping("/{postId}")
-    public Result getPostDetail(@PathVariable("postId")Integer postId){
-        return Result.success(postService.getPostDetail(postId));
+    public Result getPostDetail(@PathVariable("postId")Integer postId,
+                                @AuthenticationPrincipal LoginUser loginUser){
+        return Result.success(postService.getPostDetail(postId,loginUser));
     }
 
 

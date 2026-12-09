@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 
 import org.example.onlinechat.bar.mapper.BarMapper;
 import org.example.onlinechat.bar.pojo.entity.Bar;
+import org.example.onlinechat.common.LoginUser;
 import org.example.onlinechat.common.exception.BusinessException;
 import org.example.onlinechat.common.exception.ErrorCode;
 import org.example.onlinechat.config.DefaultAvatarUtils;
@@ -43,7 +44,8 @@ public class PostService {
         return createPostVo;
     }
 
-    public GetPostDetailVo getPostDetail(Integer postId) {
+    public GetPostDetailVo getPostDetail(Integer postId, LoginUser loginUser) {
+        Integer userId = loginUser == null ? null : loginUser.userId();
         Post post=postMapper.selectById(postId);
         if (post == null || !Integer.valueOf(1).equals(post.getStatus())) {
             throw new BusinessException(ErrorCode.POST_NOT_FOUND);
@@ -58,10 +60,18 @@ public class PostService {
         if (user != null) {
             author.setUsername(user.getUsername());
             author.setAvatar(user.getAvatar());
+
         } else {
             author.setUsername("未知用户");
             author.setAvatar(DefaultAvatarUtils.USER_DEFAULT_AVATAR);
+
         }
+        boolean canDelete = userId != null
+                && userId.equals(post.getAuthorId())
+                && user != null
+                && Integer.valueOf(1).equals(user.getStatus());
+
+        getPostDetail.setCanDelete(canDelete);
         getPostDetail.setAuthor(author);
         return getPostDetail;
     }
