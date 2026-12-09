@@ -1,6 +1,9 @@
 package org.example.onlinechat.post.service;
 
 
+
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import lombok.RequiredArgsConstructor;
 
 import org.example.onlinechat.bar.mapper.BarMapper;
@@ -17,6 +20,7 @@ import org.example.onlinechat.post.pojo.vo.GetPostDetailVo;
 import org.example.onlinechat.post.pojo.vo.PostAuthorVo;
 import org.example.onlinechat.user.mapper.UserMapper;
 import org.example.onlinechat.user.pojo.entity.User;
+
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
 
@@ -26,6 +30,8 @@ public class PostService {
     private final PostMapper postMapper;
     private final BarMapper barMapper;
     private final UserMapper userMapper;
+
+
     public CreatePostVo createPost(CreatePostDto createPostDto,Integer userid) {
         Post post=new Post();
         BeanUtils.copyProperties(createPostDto,post);
@@ -74,5 +80,33 @@ public class PostService {
         getPostDetail.setCanDelete(canDelete);
         getPostDetail.setAuthor(author);
         return getPostDetail;
+    }
+
+    public void deletePost(Integer postId, LoginUser loginUser) {
+        Integer userId=loginUser==null?null: loginUser.userId();
+        if(postId<=0){
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED);
+        }
+        Post post=postMapper.selectById(postId);
+        if(post==null||!Integer.valueOf(1).equals(post.getStatus()) ){
+            throw new BusinessException(ErrorCode.POST_NOT_FOUND);
+        }
+
+        if(!post.getAuthorId().equals(userId)){
+
+            throw new BusinessException(ErrorCode.NO_PERMISSION);
+
+        }
+        LambdaUpdateWrapper<Post> updateWrapper = Wrappers.<Post>lambdaUpdate()
+                .set(Post::getStatus, 2)
+                .eq(Post::getPostId, postId)
+                .eq(Post::getAuthorId, userId)
+                .eq(Post::getStatus, 1);
+
+        int rows = postMapper.update(null, updateWrapper);
+        if(rows!=1){
+            throw new BusinessException(ErrorCode.UPDATE_FAILED);
+        }
+
     }
 }

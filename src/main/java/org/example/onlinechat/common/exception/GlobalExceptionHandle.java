@@ -204,7 +204,7 @@ public class GlobalExceptionHandle {
                  FILE_UPLOAD_FAILED,
                  CREATE_BAR_FAILED,
                  CREATE_POST_FAILED,
-                 UPDATE_PROFILE_FAILED,
+                 UPDATE_FAILED,
                  INTERNAL_ERROR -> 500;
         };
     }

@@ -29,5 +29,10 @@ public class PostController {
         return Result.success(postService.getPostDetail(postId,loginUser));
     }
 
-
+    @PatchMapping("/{postId}")
+    public Result deletePost(@PathVariable("postId")Integer postId,
+                             @AuthenticationPrincipal LoginUser loginUser){
+        postService.deletePost(postId,loginUser);
+        return Result.success();
+    }
 }

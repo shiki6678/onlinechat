@@ -51,7 +51,7 @@ public class ProfileService {
                 userid, profile.getUsername(), profile.getBio(),
                 profile.getAge(), profile.getGender(), avatarUrl);
         if (rows != 1) {
-            throw new BusinessException(ErrorCode.UPDATE_PROFILE_FAILED);
+            throw new BusinessException(ErrorCode.UPDATE_FAILED);
         }
 
         User updatedQuery = new User();
