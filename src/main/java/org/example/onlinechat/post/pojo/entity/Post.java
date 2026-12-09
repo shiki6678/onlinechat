@@ -18,6 +18,7 @@ public class Post {
     private Integer authorId;
     private String title;
     private String content;
+    /** 帖子状态：0 管理员屏蔽，1 正常/公开，2 隐藏；本人仅查询 1/2，非本人仅查询 1。 */
     private Integer status;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;

@@ -106,7 +106,7 @@ public class SecurityConfig {
 
                         ).permitAll()
                         .requestMatchers(HttpMethod.GET, "/user/profile").authenticated()
-                        .requestMatchers(HttpMethod.GET, "/user/{userId}").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/user/{userId}", "/user/{userId}/posts").permitAll()
                         .anyRequest().authenticated()
                 )
 
