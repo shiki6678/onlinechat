@@ -1,5 +1,7 @@
 package org.example.onlinechat.auth.controller;
 
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.example.onlinechat.auth.pojo.dto.EmailReqDto;
@@ -20,9 +22,11 @@ public class RegisterController {
 
     private final RegisterService registerService;
     @PostMapping
-    public Result register(@RequestBody@Valid RegisterDto registerDto)//完成注册
+    public Result register(@RequestBody@Valid RegisterDto registerDto,
+                           HttpServletRequest request,
+                           HttpServletResponse response)//完成注册
     {
-       return  Result.success(registerService.register(registerDto));
+       return  Result.success(registerService.register(registerDto,request,response));
 
 
     }

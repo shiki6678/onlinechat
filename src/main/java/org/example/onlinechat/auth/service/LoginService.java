@@ -36,6 +36,44 @@ public class LoginService {
     private final SessionAuthenticationStrategy sessionAuthenticationStrategy;
     private final SecurityContextRepository securityContextRepository;
 
+
+    public LoginUser login(
+            LoginDto dto,
+            HttpServletRequest request,
+            HttpServletResponse response) {
+
+        LoginUser loginUser = authenticate(dto);
+
+        establishSession(loginUser, request, response);
+
+        return loginUser;
+    }
+
+    public LoginUser authenticate(LoginDto dto) {
+        User query = new User();
+        query.setEmail(dto.getEmail());
+
+        User user = loginMapper.selectByEmail(query);//查询数据库
+
+        /*
+         * 密码和用户的校验
+         * */
+        if (user == null
+                || !passwordEncoder.matches(
+                dto.getPassword(), user.getPassword())) {
+            throw new BusinessException(ErrorCode.INVALID_CREDENTIALS);
+        }
+
+        // 0屏蔽、1正常、2预删除：仅1允许登录
+        if (!Integer.valueOf(1).equals(user.getStatus())) {
+            throw new BusinessException(ErrorCode.NO_PERMISSION);
+        }
+
+        return new LoginUser(user.getUserId());
+    }
+
+
+
     public CurrentUserVo getCurrentUser(LoginUser loginUser, HttpServletRequest request) {
         if (loginUser == null) {
             return null;
@@ -67,13 +105,12 @@ public class LoginService {
     }
 
 
-    public LoginUser login(LoginDto dto,
-                      HttpServletRequest request,
-                      HttpServletResponse response){
+    public void establishSession(
+            LoginUser loginUser,
+            HttpServletRequest request,
+            HttpServletResponse response) {
 
-        LoginUser loginUser = authenticate(dto);
-
-        // 2. 告诉Spring Security：这个身份已经通过验证
+        // 创建“已经认证成功”的身份，密码不放进会话
         Authentication authentication =
                 UsernamePasswordAuthenticationToken.authenticated(
                         loginUser,
@@ -82,55 +119,31 @@ public class LoginService {
                 );
 
         try {
-            // 3. 轮换已有Session ID，并清理旧CSRF Token
+            // 执行 SecurityConfig 中配置的组合策略：
+            // 轮换已有 Session ID，清理旧 CSRF Token
             sessionAuthenticationStrategy.onAuthentication(
                     authentication, request, response
             );
 
-            // 4. 创建存放登录身份的上下文
             SecurityContext context =
                     SecurityContextHolder.createEmptyContext();
 
             context.setAuthentication(authentication);
 
-            // 5. 当前请求也可以读取这个身份
+            // 让当前请求能够读取这个身份
             SecurityContextHolder.setContext(context);
 
-            // 6. 保存到Session，供后续请求恢复
+            // 显式保存，让后续请求也能恢复身份
             securityContextRepository.saveContext(
                     context, request, response
             );
-
-            return loginUser;
         } catch (RuntimeException exception) {
-            // 保存失败时，清理本次请求中的登录身份
             SecurityContextHolder.clearContext();
             throw exception;
         }
     }
 
-    public LoginUser authenticate(LoginDto dto) {
-        User query = new User();
-        query.setEmail(dto.getEmail());
 
-        User user = loginMapper.selectByEmail(query);//查询数据库
-
-        /*
-        * 密码和用户的校验
-        * */
-        if (user == null
-                || !passwordEncoder.matches(
-                dto.getPassword(), user.getPassword())) {
-            throw new BusinessException(ErrorCode.INVALID_CREDENTIALS);
-        }
-
-        // 0屏蔽、1正常、2预删除：仅1允许登录
-        if (!Integer.valueOf(1).equals(user.getStatus())) {
-            throw new BusinessException(ErrorCode.NO_PERMISSION);
-        }
-
-        return new LoginUser(user.getUserId());
-    }
 
 
 }

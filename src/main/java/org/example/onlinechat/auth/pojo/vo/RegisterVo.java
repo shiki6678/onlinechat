@@ -7,6 +7,6 @@ public class RegisterVo {
  private String username;
  private Integer userId;
  private String avatar;
- private String token;
+ private Boolean authenticated;
 
 }
