@@ -3,6 +3,7 @@ package org.example.onlinechat.post.service;
 
 
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import lombok.RequiredArgsConstructor;
 
@@ -86,6 +87,7 @@ public class PostService {
                 && Integer.valueOf(1).equals(user.getStatus());
 
         getPostDetail.setCanHide(canHide);
+        getPostDetail.setCanDelete(isSelf && user != null && Integer.valueOf(1).equals(user.getStatus()));
         getPostDetail.setAuthor(author);
         return getPostDetail;
     }
@@ -119,5 +121,33 @@ public class PostService {
             throw new BusinessException(ErrorCode.UPDATE_FAILED);
         }
 
+    }
+
+    public void deletePost(Integer postId, LoginUser loginUser) {
+        Integer userId = loginUser == null ? null : loginUser.userId();
+        if (userId == null) {
+            throw new BusinessException(ErrorCode.AUTH_REQUIRED);
+        }
+        if (postId == null || postId <= 0) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED);
+        }
+        Post post = postMapper.selectById(postId);
+        if (post == null) {
+            throw new BusinessException(ErrorCode.POST_NOT_FOUND);
+        }
+        if (!userId.equals(post.getAuthorId())) {
+            throw new BusinessException(ErrorCode.NO_PERMISSION);
+        }
+
+        // 永久删除按主键与会话作者限定，不使用状态更新或只按作者批量删除。
+        int rows = postMapper.delete(new LambdaQueryWrapper<Post>()
+                .eq(Post::getPostId, postId)
+                .eq(Post::getAuthorId, userId));
+        if (rows == 0) {
+            throw new BusinessException(ErrorCode.POST_NOT_FOUND);
+        }
+        if (rows != 1) {
+            throw new BusinessException(ErrorCode.DELETE_POST_FAILED);
+        }
     }
 }

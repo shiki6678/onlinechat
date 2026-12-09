@@ -33,6 +33,7 @@ public enum ErrorCode {
     MAIL_SEND_FAILED("邮件发送失败，请稍后重试"),
     FILE_UPLOAD_FAILED("头像上传失败，请稍后重试"),
     CREATE_POST_FAILED("创建失败，请稍后重试"),
+    DELETE_POST_FAILED("删除帖子失败，请稍后重试"),
     CREATE_BAR_FAILED("创建失败，请稍后重试"),
     UPDATE_FAILED("更新失败，请稍后重试"),
     INTERNAL_ERROR("服务暂时出现问题，请稍后重试");

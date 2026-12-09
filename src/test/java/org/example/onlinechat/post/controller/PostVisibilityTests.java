@@ -2,6 +2,7 @@ package org.example.onlinechat.post.controller;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.example.onlinechat.bar.mapper.BarMapper;
@@ -54,6 +55,8 @@ class PostVisibilityTests {
     private static final Map<Integer, Post> POSTS = new HashMap<>();
     private static boolean concurrentChange;
     private static int updates;
+    private static int deletes;
+    private static boolean concurrentlyDeleted;
 
     @BeforeAll
     static void startContext() {
@@ -73,6 +76,7 @@ class PostVisibilityTests {
         POSTS.put(13, post(13, 3, 1));
         POSTS.put(14, post(14, 9, 1));
         concurrentChange = false; updates = 0;
+        deletes = 0; concurrentlyDeleted = false;
     }
     @AfterAll
     static void close() { if (context != null) context.close(); SecurityContextHolder.clearContext(); }
@@ -86,7 +90,7 @@ class PostVisibilityTests {
                 .andExpect(header().string("Cache-Control", containsString("no-store")))
                 .andExpect(jsonPath("$.data.status").value(1))
                 .andExpect(jsonPath("$.data.canHide").value(viewerId == 3))
-                .andExpect(jsonPath("$.data.canDelete").doesNotExist());
+                .andExpect(jsonPath("$.data.canDelete").value(viewerId == 3));
     }
 
     @Test
@@ -103,6 +107,7 @@ class PostVisibilityTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value(2))
                 .andExpect(jsonPath("$.data.canHide").value(false))
+                .andExpect(jsonPath("$.data.canDelete").value(true))
                 .andExpect(jsonPath("$.data.content").value("正文12"));
         mvc.perform(get("/post/12")).andExpect(status().isNotFound());
         mvc.perform(get("/post/12").session(session(9))).andExpect(status().isNotFound());
@@ -187,6 +192,67 @@ class PostVisibilityTests {
         assertEquals(1, POSTS.get(13).getStatus());
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1, 2, 3})
+    void ownerPermanentlyDeletesOnlyTheTargetRow(int postStatus) throws Exception {
+        POSTS.get(12).setStatus(postStatus);
+        mvc.perform(delete("/post/12").session(session(3)).with(csrf())
+                        .param("authorId", "9").param("status", "2"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(1));
+        assertNull(POSTS.get(12));
+        assertEquals(2, POSTS.size());
+        assertEquals(1, POSTS.get(13).getStatus());
+        assertEquals(1, POSTS.get(14).getStatus());
+        assertEquals(1, deletes);
+        assertEquals(0, updates, "Permanent deletion must not update status");
+        mvc.perform(get("/post/12").session(session(3))).andExpect(status().isNotFound());
+        mvc.perform(get("/post/12")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void nonAuthorCannotPermanentlyDelete() throws Exception {
+        mvc.perform(delete("/post/12").session(session(9)).with(csrf()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value("NO_PERMISSION"));
+        assertEquals(0, deletes);
+        assertTrue(POSTS.containsKey(12));
+    }
+
+    @Test
+    void permanentDeletionRequiresAuthenticationAndCsrf() throws Exception {
+        mvc.perform(delete("/post/12").with(csrf())).andExpect(status().isUnauthorized());
+        mvc.perform(delete("/post/12").session(session(3)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.errorCode").value("CSRF_INVALID"));
+        assertEquals(0, deletes);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "-1", "abc", "2147483648"})
+    void invalidIdsCannotPermanentlyDelete(String id) throws Exception {
+        mvc.perform(delete("/post/" + id).session(session(3)).with(csrf())).andExpect(status().isBadRequest());
+        assertEquals(0, deletes);
+    }
+
+    @Test
+    void missingOrRepeatedDeletionReturns404WithoutDeletingAnotherPost() throws Exception {
+        mvc.perform(delete("/post/999").session(session(3)).with(csrf())).andExpect(status().isNotFound());
+        assertEquals(0, deletes);
+        mvc.perform(delete("/post/12").session(session(3)).with(csrf())).andExpect(status().isOk());
+        mvc.perform(delete("/post/12").session(session(3)).with(csrf()))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.errorCode").value("POST_NOT_FOUND"));
+        assertEquals(1, deletes);
+        assertTrue(POSTS.containsKey(13));
+    }
+
+    @Test
+    void aConcurrentDeleteDoesNotReportAnotherSuccess() throws Exception {
+        concurrentlyDeleted = true;
+        mvc.perform(delete("/post/12").session(session(3)).with(csrf()))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.errorCode").value("POST_NOT_FOUND"));
+        assertTrue(POSTS.containsKey(13));
+    }
+
     private static Post post(int id, int authorId, int status) {
         Post post = new Post(); post.setPostId(id); post.setAuthorId(authorId); post.setBarId(7);
         post.setStatus(status); post.setTitle("帖子" + id); post.setContent("正文" + id); return post;
@@ -207,6 +273,12 @@ class PostVisibilityTests {
         return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, handler));
     }
 
+    private static int deleteCondition(LambdaQueryWrapper<Post> wrapper, String column) {
+        var matcher = Pattern.compile(column + " = #\\{ew\\.paramNameValuePairs\\.(\\w+)\\}").matcher(wrapper.getSqlSegment());
+        assertTrue(matcher.find(), "Missing deletion condition: " + column);
+        return (Integer) wrapper.getParamNameValuePairs().get(matcher.group(1));
+    }
+
     @Configuration(proxyBeanMethods = false)
     @EnableWebSecurity
     @EnableWebMvc
@@ -217,6 +289,16 @@ class PostVisibilityTests {
         @Bean PostMapper posts() {
             return mapper(PostMapper.class, (proxy, method, args) -> {
                 if (method.getName().equals("selectById")) return POSTS.get((Integer) args[0]);
+                if (method.getName().equals("delete")) {
+                    deletes++;
+                    LambdaQueryWrapper<Post> wrapper = (LambdaQueryWrapper<Post>) args[0];
+                    int postId = deleteCondition(wrapper, "post_id");
+                    int authorId = deleteCondition(wrapper, "author_id");
+                    if (concurrentlyDeleted) POSTS.remove(postId);
+                    Post post = POSTS.get(postId);
+                    if (post == null || !Integer.valueOf(authorId).equals(post.getAuthorId())) return 0;
+                    POSTS.remove(postId); return 1;
+                }
                 if (!method.getName().equals("update")) throw new UnsupportedOperationException(method.getName());
                 updates++;
                 assertNull(args[0], "Do not write the full entity");

@@ -35,4 +35,11 @@ public class PostController {
         postService.hidePost(postId,loginUser);
         return Result.success();
     }
+
+    @DeleteMapping("/{postId}")
+    public Result deletePost(@PathVariable Integer postId,
+                             @AuthenticationPrincipal LoginUser loginUser) {
+        postService.deletePost(postId, loginUser);
+        return Result.success();
+    }
 }
