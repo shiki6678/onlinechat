@@ -51,9 +51,17 @@ public class PostService {
     }
 
     public GetPostDetailVo getPostDetail(Integer postId, LoginUser loginUser) {
+        if (postId == null || postId <= 0) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED);
+        }
         Integer userId = loginUser == null ? null : loginUser.userId();
         Post post=postMapper.selectById(postId);
-        if (post == null || !Integer.valueOf(1).equals(post.getStatus())) {
+        if (post == null) {
+            throw new BusinessException(ErrorCode.POST_NOT_FOUND);
+        }
+        boolean isSelf = userId != null && userId.equals(post.getAuthorId());
+        if (!Integer.valueOf(1).equals(post.getStatus()) &&
+                !(isSelf && Integer.valueOf(2).equals(post.getStatus()))) {
             throw new BusinessException(ErrorCode.POST_NOT_FOUND);
         }
 
@@ -72,19 +80,22 @@ public class PostService {
             author.setAvatar(DefaultAvatarUtils.USER_DEFAULT_AVATAR);
 
         }
-        boolean canDelete = userId != null
-                && userId.equals(post.getAuthorId())
+        boolean canHide = isSelf
+                && Integer.valueOf(1).equals(post.getStatus())
                 && user != null
                 && Integer.valueOf(1).equals(user.getStatus());
 
-        getPostDetail.setCanDelete(canDelete);
+        getPostDetail.setCanHide(canHide);
         getPostDetail.setAuthor(author);
         return getPostDetail;
     }
 
-    public void deletePost(Integer postId, LoginUser loginUser) {
+    public void hidePost(Integer postId, LoginUser loginUser) {
         Integer userId=loginUser==null?null: loginUser.userId();
-        if(postId<=0){
+        if (userId == null) {
+            throw new BusinessException(ErrorCode.AUTH_REQUIRED);
+        }
+        if(postId == null || postId<=0){
             throw new BusinessException(ErrorCode.VALIDATION_FAILED);
         }
         Post post=postMapper.selectById(postId);
