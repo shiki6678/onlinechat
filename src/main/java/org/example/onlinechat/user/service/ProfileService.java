@@ -8,7 +8,6 @@ import org.example.onlinechat.config.AliOSSUtils;
 import org.example.onlinechat.user.mapper.UserMapper;
 import org.example.onlinechat.user.pojo.dto.UpdateProfileDto;
 import org.example.onlinechat.user.pojo.entity.User;
-import org.example.onlinechat.user.pojo.vo.ProfileVo;
 import org.example.onlinechat.user.pojo.vo.UpdateProfileVo;
 import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,24 +23,6 @@ public class ProfileService {
     private final UserMapper profileMapper;
     @Autowired
     AliOSSUtils aliOSSUtils;
-    public ProfileVo getProfile(Integer userid) {
-        User user=new User();
-        user.setUserId(userid);
-
-        user=profileMapper.getProfile(user);
-        if (user == null) {
-            throw new BusinessException(ErrorCode.USER_NOT_FOUND);
-        }
-        ProfileVo profileVo=new ProfileVo();
-        profileVo.setUserId(user.getUserId());
-        profileVo.setAvatar(user.getAvatar());
-        profileVo.setBio(user.getBio());
-        profileVo.setUsername(user.getUsername());
-        profileVo.setGender(user.getGender());
-        profileVo.setAge(user.getAge());
-        return profileVo;
-    }
-
     public UpdateProfileVo updateProfile(Integer userid,UpdateProfileDto profile, MultipartFile avatar) {
 
         User user=new User();

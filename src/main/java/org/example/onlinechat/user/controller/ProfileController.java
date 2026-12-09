@@ -11,21 +11,12 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.awt.*;
-
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/user")
 public class  ProfileController {
 
     private final ProfileService profileService;
-
-    // 从Spring Security恢复的会话身份中获取当前用户ID
-    @GetMapping("/profile")
-    public Result getProfile(@AuthenticationPrincipal LoginUser loginUser)
-    {
-        return Result.success(profileService.getProfile(loginUser.userId()));
-    }
 
    @PutMapping(value="/profile/update",consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
    public Result updateProfile
