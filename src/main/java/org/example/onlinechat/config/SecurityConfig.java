@@ -103,8 +103,10 @@ public class SecurityConfig {
                                 "/bar/{barId}",
                                 "/bar/{barId}/posts",
                                 "/post/{postId}"
-                        ).permitAll()
 
+                        ).permitAll()
+                        .requestMatchers(HttpMethod.GET, "/user/profile").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/user/{userId}").permitAll()
                         .anyRequest().authenticated()
                 )
 
@@ -116,9 +118,22 @@ public class SecurityConfig {
                 .requestCache(cache -> cache
                         .requestCache(new NullRequestCache())
                 )
+                .logout(logout -> logout
+                        .logoutUrl("/logout")
+                        .invalidateHttpSession(true)
+                        .clearAuthentication(true)
+                        .deleteCookies("SESSION") // 与实际配置的 Cookie 名称一致
+                        .logoutSuccessHandler((request, response, authentication) -> {
+                            response.setStatus(HttpServletResponse.SC_OK);
+                            response.setContentType("application/json");
+                            response.setCharacterEncoding("UTF-8");
 
-                // 退出接口稍后统一配置
-                .logout(AbstractHttpConfigurer::disable)
+                            objectMapper.writeValue(
+                                    response.getOutputStream(),
+                                    Result.success()
+                            );
+                        })
+                )
 
                 .exceptionHandling(errors -> errors
                         .authenticationEntryPoint((request, response, exception) -> {
