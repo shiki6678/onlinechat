@@ -20,9 +20,9 @@ public class CommentController {
                                 @Valid@RequestBody CreateCommentDto createCommentDto){
         return Result.success(commentService.createComment(loginUser,postId,createCommentDto));
     }
-//    @GetMapping()
-//    public Result getPostComments(@RequestParam(defaultValue = "1") Integer page,
-//                                 @PathVariable Integer postId){
-//        return Result.success(commentService.getPostComments(page,postId));
-//    }
+    @GetMapping()
+    public Result getPostComments(@RequestParam(defaultValue = "1") Integer page,
+                                 @PathVariable Integer postId){
+        return Result.success(commentService.getPostComments(page,postId));
+    }
 }

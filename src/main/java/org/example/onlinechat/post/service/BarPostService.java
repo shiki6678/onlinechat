@@ -74,6 +74,7 @@ public class BarPostService {
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
 
+
         Map<Integer, User> authors = authorIds.isEmpty()
                 ? Map.of()
                 : userMapper.selectList(new LambdaQueryWrapper<User>()

@@ -1,9 +1,13 @@
 package org.example.onlinechat.post.service;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
 import org.example.onlinechat.common.LoginUser;
 import org.example.onlinechat.common.exception.BusinessException;
 import org.example.onlinechat.common.exception.ErrorCode;
+import org.example.onlinechat.config.DefaultAvatarUtils;
 import org.example.onlinechat.post.mapper.CommentMapper;
 
 import org.example.onlinechat.post.mapper.PostMapper;
@@ -11,10 +15,19 @@ import org.example.onlinechat.post.pojo.dto.CreateCommentDto;
 import org.example.onlinechat.post.pojo.entity.Comment;
 import org.example.onlinechat.post.pojo.entity.Post;
 import org.example.onlinechat.post.pojo.vo.CreateCommentVo;
+import org.example.onlinechat.post.pojo.vo.GetPostCommentsVo;
+import org.example.onlinechat.post.pojo.vo.PostAuthorVo;
+import org.example.onlinechat.user.mapper.UserMapper;
+import org.example.onlinechat.user.pojo.entity.User;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 
 @RequiredArgsConstructor
@@ -22,6 +35,8 @@ import java.time.LocalDateTime;
 public class CommentService {
     private final CommentMapper commentMapper;
     private final PostMapper postMapper;
+    private final UserMapper userMapper;
+
     public CreateCommentVo createComment(LoginUser loginUser,
                                          Integer postId,
                                          CreateCommentDto createCommentDto) {
@@ -47,7 +62,70 @@ public class CommentService {
 
         return createCommentVo;
     }
+    //分条数查询评论，每次20条
+    public IPage<GetPostCommentsVo> getPostComments(Integer page, Integer postId) {
+        if (postId == null || postId <= 0) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "用户 ID 不正确");
+        }
+        if (page == null || page < 1) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "页数信息错误");
+        }
+        Post post= postMapper.selectById(postId);
+        if(post==null||!post.getStatus().equals(1)){
+            throw new BusinessException(ErrorCode.POST_NOT_FOUND);
+        }
+        /*
+        * 指定获取帖子的查询语句
+        * */
+        LambdaQueryWrapper<Comment> wrapper = new LambdaQueryWrapper<>();
+        wrapper.select(
+                Comment::getCommentId,
+                Comment::getPostId,
+                Comment::getAuthorId,
+                Comment::getContent,
+                Comment::getCreateTime
+                ).eq(Comment::getPostId, postId)
+                .eq(Comment::getStatus, 1)
+                .orderByAsc(Comment::getCreateTime, Comment::getCommentId);
+        Page<Comment> results =commentMapper.selectPage(new Page<Comment>(page,20),wrapper);
+        /*
+        * 分离出查询出的评论者的Id
+        * */
+        Set<Integer>commentId=results.getRecords().stream()
+                .map(Comment::getAuthorId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
 
-//    public Object getPostComments(Integer page, Integer postId) {
-//    }
+        /*
+         * 根据评论作者去查询对应的作者信息
+         * */
+        Map<Integer, User> authors = commentId.isEmpty()
+                ? Map.of()
+                : userMapper.selectList(new LambdaQueryWrapper<User>()
+                        .select(User::getUserId, User::getUsername, User::getAvatar)
+                        .in(User::getUserId, commentId))
+                .stream()
+                .collect(Collectors.toMap(User::getUserId, Function.identity()));
+
+        //流式处理，返回结果
+        return results.convert(
+                comment -> {
+                    GetPostCommentsVo vo=new GetPostCommentsVo();
+                    BeanUtils.copyProperties(comment, vo);
+                    User user = comment.getAuthorId() == null
+                            ? null : authors.get(comment.getAuthorId());
+                    PostAuthorVo author = new PostAuthorVo();
+                    author.setUserId(comment.getAuthorId());
+                    if (user != null) {
+                        author.setUsername(user.getUsername());
+                        author.setAvatar(user.getAvatar());
+                    } else {
+                        author.setUsername("未知用户");
+                        author.setAvatar(DefaultAvatarUtils.USER_DEFAULT_AVATAR);
+                    }
+                    vo.setAuthor(author);
+                    return vo;
+                }
+        );
+    }
 }

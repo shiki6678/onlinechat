@@ -2,6 +2,7 @@ package org.example.onlinechat.config;
 
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
+import org.apache.http.protocol.HTTP;
 import org.example.onlinechat.common.Result;
 import org.example.onlinechat.common.exception.ErrorCode;
 import org.springframework.context.annotation.Bean;
@@ -107,6 +108,7 @@ public class SecurityConfig {
                         ).permitAll()
                         .requestMatchers(HttpMethod.GET, "/user/profile").authenticated()
                         .requestMatchers(HttpMethod.GET, "/user/{userId}", "/user/{userId}/posts").permitAll()
+                        .requestMatchers(HttpMethod.GET,"/post/{postId}/comment").permitAll()
                         .anyRequest().authenticated()
                 )
 
