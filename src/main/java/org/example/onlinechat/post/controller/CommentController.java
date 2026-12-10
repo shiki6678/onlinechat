@@ -1,0 +1,28 @@
+package org.example.onlinechat.post.controller;
+
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.example.onlinechat.common.LoginUser;
+import org.example.onlinechat.common.Result;
+import org.example.onlinechat.post.pojo.dto.CreateCommentDto;
+import org.example.onlinechat.post.service.CommentService;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+@RequiredArgsConstructor
+@RestController
+@RequestMapping("/post/{postId}/comment")
+public class CommentController {
+    private final CommentService commentService;
+    @PostMapping("/create")
+    public Result createComment(@AuthenticationPrincipal LoginUser loginUser,
+                                @PathVariable Integer postId,
+                                @Valid@RequestBody CreateCommentDto createCommentDto){
+        return Result.success(commentService.createComment(loginUser,postId,createCommentDto));
+    }
+//    @GetMapping()
+//    public Result getPostComments(@RequestParam(defaultValue = "1") Integer page,
+//                                 @PathVariable Integer postId){
+//        return Result.success(commentService.getPostComments(page,postId));
+//    }
+}

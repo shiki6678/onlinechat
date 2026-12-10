@@ -32,6 +32,7 @@ public enum ErrorCode {
     UPLOAD_TOO_LARGE("上传内容超过大小限制"),
 
     MAIL_SEND_FAILED("邮件发送失败，请稍后重试"),
+    CREATE_FAILED("创建失败，请稍后重试"),
     FILE_UPLOAD_FAILED("头像上传失败，请稍后重试"),
     CREATE_POST_FAILED("创建失败，请稍后重试"),
     DELETE_POST_FAILED("删除帖子失败，请稍后重试"),

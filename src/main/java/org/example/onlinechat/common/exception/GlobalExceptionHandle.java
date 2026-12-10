@@ -201,9 +201,11 @@ public class GlobalExceptionHandle {
 
             case UPLOAD_TOO_LARGE -> 413;
 
+
             case MAIL_SEND_FAILED,
                  FILE_UPLOAD_FAILED,
                  CREATE_BAR_FAILED,
+                 CREATE_FAILED,
                  CREATE_POST_FAILED,
                  DELETE_POST_FAILED,
                  UPDATE_FAILED,
