@@ -63,15 +63,22 @@ public class CommentService {
         return createCommentVo;
     }
     //分条数查询评论，每次20条
-    public IPage<GetPostCommentsVo> getPostComments(Integer page, Integer postId) {
+    public IPage<GetPostCommentsVo> getPostComments(Integer page, Integer postId, LoginUser loginUser) {
         if (postId == null || postId <= 0) {
-            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "用户 ID 不正确");
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "帖子 ID 不正确");
         }
         if (page == null || page < 1) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "页数信息错误");
         }
-        Post post= postMapper.selectById(postId);
-        if(post==null||!post.getStatus().equals(1)){
+        Post post = postMapper.selectById(postId);
+        if (post == null) {
+            throw new BusinessException(ErrorCode.POST_NOT_FOUND);
+        }
+        Integer userId = loginUser == null ? null : loginUser.userId();
+        boolean isAuthor = userId != null && userId.equals(post.getAuthorId());
+        boolean canRead = Integer.valueOf(1).equals(post.getStatus())
+                || (Integer.valueOf(2).equals(post.getStatus()) && isAuthor);
+        if (!canRead) {
             throw new BusinessException(ErrorCode.POST_NOT_FOUND);
         }
         /*

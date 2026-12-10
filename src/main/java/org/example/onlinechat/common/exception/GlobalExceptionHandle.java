@@ -133,7 +133,6 @@ public class GlobalExceptionHandle {
                 .body(Result.error(code));
     }
 
-
     /*
     处理缺少必需的请求部分
     如:修改资料接口要求 multipart 请求中包含 profile 部分。缺少它时，返回 HTTP 400

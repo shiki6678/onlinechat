@@ -22,7 +22,8 @@ public class CommentController {
     }
     @GetMapping()
     public Result getPostComments(@RequestParam(defaultValue = "1") Integer page,
-                                 @PathVariable Integer postId){
-        return Result.success(commentService.getPostComments(page,postId));
+                                 @PathVariable Integer postId,
+                                 @AuthenticationPrincipal LoginUser loginUser){
+        return Result.success(commentService.getPostComments(page,postId,loginUser));
     }
 }
