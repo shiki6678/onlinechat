@@ -50,6 +50,7 @@ class BarPostServiceTests {
         assertEquals(20, result.getSize());
         assertEquals(45, result.getTotal());
         assertEquals(3, result.getPages());
+        assertEquals(30L, result.getRecords().getFirst().getCount());
         assertEquals(List.of(30, 29, 28), result.getRecords().stream()
                 .map(GetBarPostsVo::getPostId).toList());
         assertEquals(List.of(3, 4, 3), result.getRecords().stream()
@@ -89,6 +90,14 @@ class BarPostServiceTests {
         verifyNoInteractions(userMapper);
     }
 
+    @Test
+    void preservesTheUnsignedCounterRange() {
+        Post post = post(12, 3); post.setCount(4294967295L);
+        stubPage(1, 1, List.of(post));
+        when(userMapper.selectList(any(Wrapper.class))).thenReturn(List.of());
+        assertEquals(4294967295L, service.getBarPosts(1, 1).getRecords().getFirst().getCount());
+    }
+
     private void stubPage(int current, long total, List<Post> posts) {
         when(barMapper.selectById(1)).thenReturn(new Bar());
         Page<Post> page = new Page<>(current, 20, total);
@@ -103,6 +112,7 @@ class BarPostServiceTests {
         post.setBarId(1);
         post.setAuthorId(authorId);
         post.setTitle("帖子" + id);
+        post.setCount((long) id);
         return post;
     }
 

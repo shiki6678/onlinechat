@@ -10,6 +10,7 @@ public class GetBarPostsVo {
     private Integer barId;
     private Integer authorId;
     private String title;
+    private Long count;
     private LocalDateTime createTime;
     private PostAuthorVo author;
 }

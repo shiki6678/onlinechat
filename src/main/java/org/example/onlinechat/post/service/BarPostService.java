@@ -49,7 +49,7 @@ public class BarPostService {
         LambdaQueryWrapper<Post> wrapper=new LambdaQueryWrapper<>();
         /*
         * 配置查询规则:
-        * 先指定查询字段:Post下的postId,barId,authorId,title,createTime
+        * 先指定查询字段:Post下的postId,barId,authorId,title,createTime,count
         * 再指定匹配规则和排序规则:按创建时间降序排序，时间相同按PostId降序
         * */
         wrapper.select(
@@ -57,7 +57,8 @@ public class BarPostService {
                 Post::getBarId,
                 Post::getAuthorId,
                 Post::getTitle,
-                Post::getCreateTime
+                Post::getCreateTime,
+                Post::getCount
                 )
                 .eq(Post::getBarId, barId)
                 .eq(Post::getStatus, 1)
@@ -89,6 +90,7 @@ public class BarPostService {
                 post->{
                     GetBarPostsVo vo = new GetBarPostsVo();
                     BeanUtils.copyProperties(post, vo);
+                    vo.setCount(post.getCount() == null ? 0L : post.getCount());
                     User user = post.getAuthorId() == null
                             ? null : authors.get(post.getAuthorId());
                     PostAuthorVo author = new PostAuthorVo();

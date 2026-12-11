@@ -40,6 +40,7 @@ public class PostService {
         Post post=new Post();
         BeanUtils.copyProperties(createPostDto,post);
         post.setAuthorId(userid);
+        post.setCount(0L);
 
         Bar bar = barMapper.selectById(createPostDto.getBarId());
         if (bar == null) {
@@ -145,10 +146,6 @@ public class PostService {
             throw new BusinessException(ErrorCode.NO_PERMISSION);
         }
 
-
-
-        int CommentRows=commentMapper.delete(new LambdaQueryWrapper<Comment>().eq(Comment::getPostId,postId));
-
         // 永久删除按主键与会话作者限定，不使用状态更新或只按作者批量删除。
         int rows = postMapper.delete(new LambdaQueryWrapper<Post>()
                 .eq(Post::getPostId, postId)
@@ -159,6 +156,9 @@ public class PostService {
         if (rows != 1) {
             throw new BusinessException(ErrorCode.DELETE_POST_FAILED);
         }
+        // 先删除父帖取得写锁，阻止新的计数更新；清理失败会把父帖删除一起回滚。
+        // 当前数据库没有引用 post 的外键；以后增加外键时应同步使用级联或调整此顺序。
+        commentMapper.delete(new LambdaQueryWrapper<Comment>().eq(Comment::getPostId,postId));
     }
 
     public void restorePost(Integer postId, LoginUser loginUser) {

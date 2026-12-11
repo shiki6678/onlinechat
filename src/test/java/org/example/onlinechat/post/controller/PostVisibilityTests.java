@@ -12,6 +12,7 @@ import org.example.onlinechat.common.exception.ErrorCode;
 import org.example.onlinechat.common.exception.GlobalExceptionHandle;
 import org.example.onlinechat.config.SecurityConfig;
 import org.example.onlinechat.post.mapper.PostMapper;
+import org.example.onlinechat.post.mapper.CommentMapper;
 import org.example.onlinechat.post.pojo.entity.Post;
 import org.example.onlinechat.post.service.PostService;
 import org.example.onlinechat.user.mapper.UserMapper;
@@ -403,6 +404,16 @@ class PostVisibilityTests {
     @Import({SecurityConfig.class, PostController.class, GlobalExceptionHandle.class})
     static class TestConfig {
         @Bean ObjectMapper objectMapper() { return new ObjectMapper(); }
+        @Bean PostService postService(PostMapper posts, BarMapper bars, UserMapper users, CommentMapper comments) {
+            return new PostService(posts, bars, users, comments);
+        }
+        // 本套件的隔离帖子没有评论；真实关联清理和回滚由临时表集成检查验证。
+        @Bean CommentMapper comments() {
+            return mapper(CommentMapper.class, (proxy, method, args) -> {
+                if (method.getName().equals("delete")) return 0;
+                throw new UnsupportedOperationException(method.getName());
+            });
+        }
 
         @Bean PostMapper posts() {
             return mapper(PostMapper.class, (proxy, method, args) -> {

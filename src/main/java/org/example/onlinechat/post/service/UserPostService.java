@@ -44,7 +44,7 @@ public class UserPostService {
         // 本人仅查看公开和隐藏帖子；管理员屏蔽及其他状态对所有访问者均不可见。
         boolean isSelf = loginUser != null && userId.equals(loginUser.userId());
         LambdaQueryWrapper<Post> wrapper = new LambdaQueryWrapper<Post>()
-                .select(Post::getPostId, Post::getTitle, Post::getCreateTime, Post::getBarId, Post::getStatus)
+                .select(Post::getPostId, Post::getTitle, Post::getCreateTime, Post::getBarId, Post::getStatus, Post::getCount)
                 .eq(Post::getAuthorId, userId);
         if (isSelf) {
             wrapper.in(Post::getStatus, 1, 2);
@@ -73,6 +73,7 @@ public class UserPostService {
             vo.setCreateTime(post.getCreateTime());
             vo.setBarId(post.getBarId());
             vo.setStatus(post.getStatus());
+            vo.setCount(post.getCount() == null ? 0L : post.getCount());
             Bar bar = post.getBarId() == null ? null : bars.get(post.getBarId());
             vo.setBarName(bar == null ? "未知吧" : bar.getBarName());
             return vo;

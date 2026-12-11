@@ -12,4 +12,5 @@ public class GetUserPostsVo {
     private Integer barId;
     private String barName;
     private Integer status;
+    private Long count;
 }

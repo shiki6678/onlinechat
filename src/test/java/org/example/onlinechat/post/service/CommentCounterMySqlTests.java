@@ -1,0 +1,278 @@
+package org.example.onlinechat.post.service;
+
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
+import org.apache.ibatis.session.SqlSessionFactory;
+import org.example.onlinechat.bar.mapper.BarMapper;
+import org.example.onlinechat.bar.pojo.entity.Bar;
+import org.example.onlinechat.common.LoginUser;
+import org.example.onlinechat.common.exception.BusinessException;
+import org.example.onlinechat.common.exception.ErrorCode;
+import org.example.onlinechat.post.mapper.CommentMapper;
+import org.example.onlinechat.post.mapper.PostMapper;
+import org.example.onlinechat.post.pojo.dto.CreateCommentDto;
+import org.example.onlinechat.post.pojo.dto.CreatePostDto;
+import org.example.onlinechat.user.mapper.UserMapper;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.mybatis.spring.SqlSessionTemplate;
+import org.springframework.beans.factory.config.YamlPropertiesFactoryBean;
+import org.springframework.context.annotation.*;
+import org.springframework.core.env.StandardEnvironment;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
+import org.springframework.jdbc.datasource.init.ScriptUtils;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.EnableTransactionManagement;
+
+import javax.sql.DataSource;
+import java.lang.reflect.Proxy;
+import java.lang.reflect.InvocationTargetException;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.util.Properties;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** 真实 MySQL、Mapper 和 Spring 事务；所有写入仅针对本连接的临时表。 */
+@EnabledIfSystemProperty(named = "verify.mysql", matches = "true")
+class CommentCounterMySqlTests {
+    private static Connection connection;
+    private static AnnotationConfigApplicationContext context;
+    private static JdbcTemplate jdbc;
+    private static CommentService comments;
+    private static PostService posts;
+    private static boolean failCommentDelete;
+    private static boolean missCommentDelete;
+
+    @BeforeAll
+    static void start() throws Exception {
+        var yaml = new YamlPropertiesFactoryBean();
+        yaml.setResources(new FileSystemResource("src/main/resources/application.yml"));
+        var config = yaml.getObject();
+        var environment = new StandardEnvironment();
+        var auth = new Properties();
+        auth.setProperty("user", environment.resolveRequiredPlaceholders(config.getProperty("spring.datasource.username")));
+        auth.setProperty("password", environment.resolveRequiredPlaceholders(config.getProperty("spring.datasource.password", "")));
+        auth.setProperty("connectTimeout", "5000"); auth.setProperty("socketTimeout", "10000");
+        connection = DriverManager.getConnection(environment.resolveRequiredPlaceholders(config.getProperty("spring.datasource.url")), auth);
+        try {
+            // 同名临时表仅在这条连接内遮蔽业务表，关闭连接自动销毁；不复制业务数据。
+            try (var statement = connection.createStatement()) {
+                // MySQL 不允许目标和 LIKE 来源同名，先经独立临时模板复制结构。
+                statement.execute("CREATE TEMPORARY TABLE counter_test_post_template LIKE post");
+                statement.execute("CREATE TEMPORARY TABLE post LIKE counter_test_post_template");
+                statement.execute("DROP TEMPORARY TABLE counter_test_post_template");
+                statement.execute("CREATE TEMPORARY TABLE counter_test_comment_template LIKE comment");
+                statement.execute("CREATE TEMPORARY TABLE comment LIKE counter_test_comment_template");
+                statement.execute("DROP TEMPORARY TABLE counter_test_comment_template");
+            }
+            var dataSource = new SingleConnectionDataSource(connection, true);
+            jdbc = new JdbcTemplate(dataSource);
+            requireTemporaryTables();
+            context = new AnnotationConfigApplicationContext();
+            context.getBeanFactory().registerSingleton("dataSource", dataSource);
+            context.register(Config.class); context.refresh();
+            comments = context.getBean(CommentService.class);
+            posts = context.getBean(PostService.class);
+        } catch (Exception | Error e) {
+            if (context != null) context.close();
+            connection.close();
+            throw e;
+        }
+    }
+
+    private static void requireTemporaryTables() {
+        for (String table : new String[]{"post", "comment"}) {
+            var ddl = jdbc.queryForMap("SHOW CREATE TABLE `" + table + "`").get("Create Table");
+            assertTrue(String.valueOf(ddl).contains("CREATE TEMPORARY TABLE"), "Refuse to write a persistent table");
+        }
+    }
+
+    @BeforeEach
+    void reset() {
+        failCommentDelete = false; missCommentDelete = false;
+        requireTemporaryTables();
+        jdbc.update("DELETE FROM comment"); jdbc.update("DELETE FROM post");
+        jdbc.update("INSERT INTO post(post_id,bar_id,author_id,title,content,status,`count`) VALUES(12,7,3,'test','test',1,0),(13,7,9,'other','other',1,4)");
+    }
+
+    @AfterAll
+    static void stop() throws Exception {
+        if (context != null) context.close();
+        if (connection != null && !connection.isClosed()) connection.close();
+    }
+
+    private CreateCommentDto dto() {
+        var dto = new CreateCommentDto(); dto.setContent("test comment"); return dto;
+    }
+    private long count(int id) { return jdbc.queryForObject("SELECT `count` FROM post WHERE post_id=?", Long.class, id); }
+    private long commentRows() { return jdbc.queryForObject("SELECT COUNT(*) FROM comment WHERE post_id=12", Long.class); }
+
+    @Test
+    void createCommitsCommentAndAtomicIncrementForOnlyItsPost() {
+        comments.createComment(new LoginUser(3), 12, dto());
+        comments.createComment(new LoginUser(9), 12, dto());
+        assertEquals(2, count(12)); assertEquals(2, commentRows()); assertEquals(4, count(13));
+    }
+
+    @Test
+    void countOverflowRejectsCreationWithoutInsertingComment() {
+        // 与实际 INT UNSIGNED 上限相同，严格模式下拒绝溢出而非截断。
+        jdbc.execute("SET SESSION sql_mode = CONCAT(@@sql_mode, ',STRICT_TRANS_TABLES')");
+        jdbc.update("UPDATE post SET `count`=4294967295 WHERE post_id=12");
+        assertThrows(RuntimeException.class, () -> comments.createComment(new LoginUser(3), 12, dto()));
+        assertEquals(0, commentRows()); assertEquals(4294967295L, count(12));
+    }
+
+    @Test
+    void failedCommentInsertRollsBackThePriorIncrement() {
+        var dto = dto(); dto.setContent(null);
+        assertThrows(RuntimeException.class, () -> comments.createComment(new LoginUser(3), 12, dto));
+        assertEquals(0, commentRows()); assertEquals(0, count(12));
+    }
+
+    @Test
+    void deletingCommentCommitsDecrementAndCannotRepeatIt() {
+        var created = comments.createComment(new LoginUser(3), 12, dto());
+        comments.deleteComment(new LoginUser(3), 12, created.getCommentId());
+        assertEquals(0, commentRows()); assertEquals(0, count(12));
+        var failure = assertThrows(BusinessException.class, () -> comments.deleteComment(new LoginUser(3), 12, created.getCommentId()));
+        assertEquals(ErrorCode.COMMENT_NOT_FOUND, failure.getErrorCode()); assertEquals(0, count(12));
+    }
+
+    @Test
+    void failedDecrementRollsBackCommentDeletion() {
+        var created = comments.createComment(new LoginUser(3), 12, dto());
+        jdbc.update("UPDATE post SET `count`=0 WHERE post_id=12");
+        var failure = assertThrows(BusinessException.class, () -> comments.deleteComment(new LoginUser(3), 12, created.getCommentId()));
+        assertEquals(ErrorCode.UPDATE_FAILED, failure.getErrorCode());
+        assertEquals(1, commentRows()); assertEquals(0, count(12));
+    }
+
+    @Test
+    void permissionFailureLeavesBothRecordsUnchanged() {
+        var created = comments.createComment(new LoginUser(3), 12, dto());
+        assertThrows(BusinessException.class, () -> comments.deleteComment(new LoginUser(9), 12, created.getCommentId()));
+        assertEquals(1, commentRows()); assertEquals(1, count(12));
+    }
+
+    @Test
+    void hiddenPostAllowsOwnDeletionButNotNewComments() {
+        var created = comments.createComment(new LoginUser(3), 12, dto());
+        jdbc.update("UPDATE post SET status=2 WHERE post_id=12");
+        assertThrows(BusinessException.class, () -> comments.createComment(new LoginUser(3), 12, dto()));
+        assertEquals(1, count(12));
+        comments.deleteComment(new LoginUser(3), 12, created.getCommentId());
+        assertEquals(0, commentRows()); assertEquals(0, count(12));
+    }
+
+    @Test
+    void permanentPostDeletionCleansCommentsAndOnlyTheTargetPost() {
+        comments.createComment(new LoginUser(3), 12, dto());
+        posts.deletePost(12, new LoginUser(3));
+        assertEquals(0, commentRows());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM post WHERE post_id=12", Long.class));
+        assertEquals(4, count(13));
+    }
+
+    @Test
+    void newlyCreatedPostStartsAtZero() {
+        var dto = new CreatePostDto(); dto.setBarId(7); dto.setTitle("new post"); dto.setContent("new content");
+        var created = posts.createPost(dto, 3);
+        assertNotNull(created.getPostId()); assertEquals(0, count(created.getPostId()));
+    }
+
+    @Test
+    void blockedPostCannotCreateOrDeleteCommentsOrChangeItsCount() {
+        var created = comments.createComment(new LoginUser(3), 12, dto());
+        jdbc.update("UPDATE post SET status=0 WHERE post_id=12");
+        assertThrows(BusinessException.class, () -> comments.createComment(new LoginUser(3), 12, dto()));
+        assertThrows(BusinessException.class, () -> comments.deleteComment(new LoginUser(3), 12, created.getCommentId()));
+        assertEquals(1, commentRows()); assertEquals(1, count(12));
+    }
+
+    @Test
+    void reconciliationScriptRepairsOnlyNormalCommentCountsInTemporaryTables() {
+        comments.createComment(new LoginUser(3), 12, dto());
+        jdbc.update("INSERT INTO comment(post_id,author_id,content,status,create_time) VALUES(12,3,'blocked',0,NOW())");
+        jdbc.update("UPDATE post SET `count`=0,status=2 WHERE post_id=12");
+        ScriptUtils.executeSqlScript(connection, new FileSystemResource("docs/sql/2026-12-11-reconcile-post-comment-count.sql"));
+        assertEquals(1, count(12)); assertEquals(0, count(13));
+        assertEquals(2, commentRows());
+    }
+
+    @Test
+    void missedConditionalDeleteRollsBackThePriorDecrement() {
+        var created = comments.createComment(new LoginUser(3), 12, dto());
+        missCommentDelete = true;
+        var failure = assertThrows(BusinessException.class,
+                () -> comments.deleteComment(new LoginUser(3), 12, created.getCommentId()));
+        assertEquals(ErrorCode.COMMENT_NOT_FOUND, failure.getErrorCode());
+        assertEquals(1, commentRows()); assertEquals(1, count(12));
+    }
+
+    @Test
+    void failedCommentCleanupRollsBackTheAlreadyDeletedPost() {
+        comments.createComment(new LoginUser(3), 12, dto());
+        failCommentDelete = true;
+        assertThrows(BusinessException.class, () -> posts.deletePost(12, new LoginUser(3)));
+        assertEquals(1, commentRows()); assertEquals(1, count(12)); assertEquals(4, count(13));
+    }
+
+    @Test
+    void atomicDecrementChecksTheCurrentPostVisibility() {
+        comments.createComment(new LoginUser(3), 12, dto());
+        var mapper = context.getBean(PostMapper.class);
+        jdbc.update("UPDATE post SET status=0 WHERE post_id=12");
+        assertEquals(0, mapper.decrementCommentCount(12, 3));
+        jdbc.update("UPDATE post SET status=2 WHERE post_id=12");
+        assertEquals(0, mapper.decrementCommentCount(12, 9));
+        assertEquals(1, count(12)); assertEquals(1, commentRows());
+    }
+
+    private static <T> T unused(Class<T> type) {
+        return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type},
+                (proxy, method, args) -> { throw new UnsupportedOperationException(method.getName()); }));
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @EnableTransactionManagement
+    static class Config {
+        @Bean PlatformTransactionManager transactionManager(DataSource dataSource) { return new DataSourceTransactionManager(dataSource); }
+        @Bean SqlSessionFactory sqlSessionFactory(DataSource dataSource) throws Exception {
+            var factory = new MybatisSqlSessionFactoryBean();
+            var configuration = new MybatisConfiguration(); configuration.setMapUnderscoreToCamelCase(true);
+            factory.setConfiguration(configuration); factory.setDataSource(dataSource); factory.afterPropertiesSet();
+            var result = factory.getObject();
+            result.getConfiguration().addMapper(PostMapper.class); result.getConfiguration().addMapper(CommentMapper.class);
+            return result;
+        }
+        @Bean SqlSessionTemplate sqlSessionTemplate(SqlSessionFactory factory) { return new SqlSessionTemplate(factory); }
+        @Bean PostMapper postMapper(SqlSessionTemplate template) { return template.getMapper(PostMapper.class); }
+        @Bean CommentMapper commentMapper(SqlSessionTemplate template) {
+            var delegate = template.getMapper(CommentMapper.class);
+            return (CommentMapper) Proxy.newProxyInstance(CommentMapper.class.getClassLoader(), new Class<?>[]{CommentMapper.class},
+                    (proxy, method, args) -> {
+                        if (method.getName().equals("delete")) {
+                            if (failCommentDelete) throw new BusinessException(ErrorCode.DELETE_POST_FAILED);
+                            if (missCommentDelete) { missCommentDelete = false; return 0; }
+                        }
+                        try { return method.invoke(delegate, args); }
+                        catch (InvocationTargetException failure) { throw failure.getCause(); }
+                    });
+        }
+        @Bean UserMapper userMapper() { return unused(UserMapper.class); }
+        @Bean BarMapper barMapper() {
+            return (BarMapper) Proxy.newProxyInstance(BarMapper.class.getClassLoader(), new Class<?>[]{BarMapper.class},
+                    (proxy, method, args) -> {
+                        if (method.getName().equals("selectById")) { var bar = new Bar(); bar.setBarId(7); return bar; }
+                        throw new UnsupportedOperationException(method.getName());
+                    });
+        }
+        @Bean CommentService commentService(CommentMapper comments, PostMapper posts, UserMapper users) { return new CommentService(comments, posts, users); }
+        @Bean PostService postService(PostMapper posts, BarMapper bars, UserMapper users, CommentMapper comments) { return new PostService(posts, bars, users, comments); }
+    }
+}

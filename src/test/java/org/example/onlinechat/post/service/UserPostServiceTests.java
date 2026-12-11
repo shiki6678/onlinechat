@@ -55,7 +55,7 @@ class UserPostServiceTests {
             LambdaQueryWrapper<Post> query = invocation.getArgument(1);
             assertEquals(2, page.getCurrent());
             assertEquals(20, page.getSize());
-            assertEquals("post_id,title,create_time,bar_id,status", query.getSqlSelect());
+            assertEquals("post_id,title,create_time,bar_id,status,`count`", query.getSqlSelect());
             String sql = query.getSqlSegment();
             assertTrue(sql.contains("author_id ="));
             assertTrue(sql.contains("status ="));
@@ -81,6 +81,7 @@ class UserPostServiceTests {
         assertEquals(List.of(30, 29, 28), result.getRecords().stream().map(GetUserPostsVo::getPostId).toList());
         assertEquals(List.of("摄影吧", "编程吧", "摄影吧"), result.getRecords().stream().map(GetUserPostsVo::getBarName).toList());
         assertEquals("帖子30", result.getRecords().getFirst().getTitle());
+        assertEquals(30L, result.getRecords().getFirst().getCount());
         assertEquals(LocalDateTime.of(2026, 12, 9, 10, 0), result.getRecords().getFirst().getCreateTime());
         verify(barMapper, times(1)).selectList(any(Wrapper.class));
         verifyNoMoreInteractions(barMapper);
@@ -93,7 +94,7 @@ class UserPostServiceTests {
         when(postMapper.selectPage(any(Page.class), any(Wrapper.class))).thenAnswer(invocation -> {
             Page<Post> page = invocation.getArgument(0);
             LambdaQueryWrapper<Post> query = invocation.getArgument(1);
-            assertEquals("post_id,title,create_time,bar_id,status", query.getSqlSelect());
+            assertEquals("post_id,title,create_time,bar_id,status,`count`", query.getSqlSelect());
             String sql = query.getSqlSegment();
             assertTrue(sql.contains("author_id ="));
             assertTrue(sql.contains("status IN"));
@@ -171,6 +172,17 @@ class UserPostServiceTests {
         verifyNoInteractions(postMapper, barMapper);
     }
 
+    @Test
+    void preservesCounterValuesAndDefaultsLegacyNullToZero() {
+        Post missingCount = post(12, 7); missingCount.setCount(null);
+        Post maximum = post(13, 7); maximum.setCount(4294967295L);
+        stubPage(1, List.of(missingCount, maximum));
+        when(barMapper.selectList(any(Wrapper.class))).thenReturn(List.of());
+        var records = service.getUserPosts(3, 1, null).getRecords();
+        assertEquals(0L, records.getFirst().getCount());
+        assertEquals(4294967295L, records.getLast().getCount());
+    }
+
     private void stubPage(int current, List<Post> posts) {
         User user = new User(); user.setStatus(1);
         when(userMapper.selectById(3)).thenReturn(user);
@@ -183,6 +195,7 @@ class UserPostServiceTests {
         Post post = new Post(); post.setPostId(postId); post.setBarId(barId);
         post.setTitle("帖子" + postId); post.setCreateTime(LocalDateTime.of(2026, 12, 9, 10, 0));
         post.setContent("不应出现在列表的正文");
+        post.setCount((long) postId);
         return post;
     }
 

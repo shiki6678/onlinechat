@@ -21,6 +21,7 @@ import org.example.onlinechat.user.mapper.UserMapper;
 import org.example.onlinechat.user.pojo.entity.User;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.Map;
@@ -37,6 +38,7 @@ public class CommentService {
     private final PostMapper postMapper;
     private final UserMapper userMapper;
 
+    @Transactional
     public CreateCommentVo createComment(LoginUser loginUser,
                                          Integer postId,
                                          CreateCommentDto createCommentDto) {
@@ -44,14 +46,15 @@ public class CommentService {
         if(userId==null||userId<=0||postId==null||postId<=0){
             throw new BusinessException(ErrorCode.VALIDATION_FAILED);
         }
-        Post post=postMapper.selectById(postId);
-        if(post==null||!Integer.valueOf(1).equals(post.getStatus())){
+        // 原子更新同时检查当前帖子状态；无需先执行额外的锁定查询。
+        if (postMapper.incrementCommentCount(postId) != 1) {
             throw new BusinessException(ErrorCode.POST_NOT_FOUND);
         }
         Comment comment=new Comment();
         comment.setContent(createCommentDto.getContent());
         comment.setAuthorId(userId);
         comment.setPostId(postId);
+        comment.setStatus(1);
         comment.setCreateTime(LocalDateTime.now());
         int rows= commentMapper.insert(comment);
         if(rows!=1){
@@ -137,15 +140,13 @@ public class CommentService {
         );
     }
 
+    @Transactional
     public void deleteComment(LoginUser loginUser, Integer postId, Integer commentId) {
         Integer userId=loginUser==null?null:loginUser.userId();
         if(userId==null||userId<=0||postId==null||postId<=0||commentId==null||commentId<=0){
             throw new BusinessException(ErrorCode.VALIDATION_FAILED);
         }
         Post post= postMapper.selectById(postId);
-
-
-
         if (post == null) {
             throw new BusinessException(ErrorCode.POST_NOT_FOUND);
         }
@@ -157,23 +158,28 @@ public class CommentService {
         if (!canReadPost) {
             throw new BusinessException(ErrorCode.POST_NOT_FOUND);
         }
-
-
-
-
-
         Comment comment=commentMapper.selectById(commentId);
         if(comment==null||!Integer.valueOf(1).equals(comment.getStatus())){
             throw new BusinessException(ErrorCode.COMMENT_NOT_FOUND);
         }
-        if(comment.getAuthorId().equals(userId)&&comment.getPostId().equals(postId)){
-            int rows=commentMapper.deleteById(commentId);
+        if(userId.equals(comment.getAuthorId())&&postId.equals(comment.getPostId())){
+            // 先写帖子、再写评论；SQL 还会按当前状态重新检查帖子可见范围。
+            int countRows = postMapper.decrementCommentCount(postId, userId);
+            int rows=commentMapper.delete(new LambdaQueryWrapper<Comment>()
+                    .eq(Comment::getCommentId, commentId)
+                    .eq(Comment::getPostId, postId)
+                    .eq(Comment::getAuthorId, userId)
+                    .eq(Comment::getStatus, 1));
 
             if(rows==0){
                 throw new BusinessException(ErrorCode.COMMENT_NOT_FOUND);
             }
             if(rows!=1){
                 throw new BusinessException(ErrorCode.INTERNAL_ERROR);
+            }
+            // 即使计数未更新也检查实际删除结果：并发已删除返回404，其他不一致回滚。
+            if (countRows != 1) {
+                throw new BusinessException(ErrorCode.UPDATE_FAILED);
             }
         }
         else{

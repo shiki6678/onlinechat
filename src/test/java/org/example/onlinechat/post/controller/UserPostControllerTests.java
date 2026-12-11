@@ -111,7 +111,8 @@ class UserPostControllerTests {
                 .andExpect(jsonPath("$.data.pages").value(2))
                 .andExpect(jsonPath("$.data.records", hasSize(20)))
                 .andExpect(jsonPath("$.data.records[0].postId").value(21))
-                .andExpect(jsonPath("$.data.records[0]", aMapWithSize(6)))
+                .andExpect(jsonPath("$.data.records[0]", aMapWithSize(7)))
+                .andExpect(jsonPath("$.data.records[0].count").value(21))
                 .andExpect(jsonPath("$.data.records[0].barName").value("测试吧"))
                 .andExpect(jsonPath("$.data.records[0].content").doesNotExist())
                 .andExpect(jsonPath("$.data.records[*].status", everyItem(is(1))))
@@ -236,6 +237,7 @@ class UserPostControllerTests {
 
     private static Post post(int postId, int authorId, int status) {
         Post post = new Post(); post.setPostId(postId); post.setAuthorId(authorId); post.setStatus(status);
+        post.setCount((long) postId);
         post.setBarId(7); post.setTitle("帖子" + postId); post.setContent("不能返回的正文");
         post.setCreateTime(LocalDateTime.of(2026, 12, 9, 10, 0)); return post;
     }
