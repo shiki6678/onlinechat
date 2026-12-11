@@ -130,9 +130,54 @@ public class CommentService {
                         author.setUsername("未知用户");
                         author.setAvatar(DefaultAvatarUtils.USER_DEFAULT_AVATAR);
                     }
+                    vo.setCanDelete(userId != null && userId.equals(comment.getAuthorId()));
                     vo.setAuthor(author);
                     return vo;
                 }
         );
+    }
+
+    public void deleteComment(LoginUser loginUser, Integer postId, Integer commentId) {
+        Integer userId=loginUser==null?null:loginUser.userId();
+        if(userId==null||userId<=0||postId==null||postId<=0||commentId==null||commentId<=0){
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED);
+        }
+        Post post= postMapper.selectById(postId);
+
+
+
+        if (post == null) {
+            throw new BusinessException(ErrorCode.POST_NOT_FOUND);
+        }
+
+        boolean isPostAuthor = userId.equals(post.getAuthorId());
+        boolean canReadPost = Integer.valueOf(1).equals(post.getStatus())
+                || (Integer.valueOf(2).equals(post.getStatus()) && isPostAuthor);
+
+        if (!canReadPost) {
+            throw new BusinessException(ErrorCode.POST_NOT_FOUND);
+        }
+
+
+
+
+
+        Comment comment=commentMapper.selectById(commentId);
+        if(comment==null||!Integer.valueOf(1).equals(comment.getStatus())){
+            throw new BusinessException(ErrorCode.COMMENT_NOT_FOUND);
+        }
+        if(comment.getAuthorId().equals(userId)&&comment.getPostId().equals(postId)){
+            int rows=commentMapper.deleteById(commentId);
+
+            if(rows==0){
+                throw new BusinessException(ErrorCode.COMMENT_NOT_FOUND);
+            }
+            if(rows!=1){
+                throw new BusinessException(ErrorCode.INTERNAL_ERROR);
+            }
+        }
+        else{
+            throw new BusinessException(ErrorCode.NO_PERMISSION);
+        }
     }
 }

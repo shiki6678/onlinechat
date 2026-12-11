@@ -190,6 +190,7 @@ public class GlobalExceptionHandle {
 
             case USER_NOT_FOUND,
                  BAR_NOT_FOUND,
+                 COMMENT_NOT_FOUND,
                  POST_NOT_FOUND -> 404;
 
             case EMAIL_ALREADY_EXISTS,

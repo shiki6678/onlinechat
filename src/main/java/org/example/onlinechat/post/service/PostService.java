@@ -13,8 +13,10 @@ import org.example.onlinechat.common.LoginUser;
 import org.example.onlinechat.common.exception.BusinessException;
 import org.example.onlinechat.common.exception.ErrorCode;
 import org.example.onlinechat.config.DefaultAvatarUtils;
+import org.example.onlinechat.post.mapper.CommentMapper;
 import org.example.onlinechat.post.mapper.PostMapper;
 import org.example.onlinechat.post.pojo.dto.CreatePostDto;
+import org.example.onlinechat.post.pojo.entity.Comment;
 import org.example.onlinechat.post.pojo.entity.Post;
 import org.example.onlinechat.post.pojo.vo.CreatePostVo;
 import org.example.onlinechat.post.pojo.vo.GetPostDetailVo;
@@ -24,6 +26,7 @@ import org.example.onlinechat.user.pojo.entity.User;
 
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
@@ -31,7 +34,7 @@ public class PostService {
     private final PostMapper postMapper;
     private final BarMapper barMapper;
     private final UserMapper userMapper;
-
+    private final CommentMapper commentMapper;
 
     public CreatePostVo createPost(CreatePostDto createPostDto,Integer userid) {
         Post post=new Post();
@@ -125,6 +128,7 @@ public class PostService {
 
     }
 
+    @Transactional
     public void deletePost(Integer postId, LoginUser loginUser) {
         Integer userId = loginUser == null ? null : loginUser.userId();
         if (userId == null) {
@@ -140,6 +144,10 @@ public class PostService {
         if (!userId.equals(post.getAuthorId())) {
             throw new BusinessException(ErrorCode.NO_PERMISSION);
         }
+
+
+
+        int CommentRows=commentMapper.delete(new LambdaQueryWrapper<Comment>().eq(Comment::getPostId,postId));
 
         // 永久删除按主键与会话作者限定，不使用状态更新或只按作者批量删除。
         int rows = postMapper.delete(new LambdaQueryWrapper<Post>()

@@ -10,6 +10,7 @@ public class GetPostCommentsVo {
     private Integer postId;
     private Integer authorId;
     private String content;
+    private Boolean canDelete;
     private LocalDateTime createTime;
     private PostAuthorVo author;
 }

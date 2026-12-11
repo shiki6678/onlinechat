@@ -403,7 +403,7 @@ class PostVisibilityTests {
     @Import({SecurityConfig.class, PostController.class, GlobalExceptionHandle.class})
     static class TestConfig {
         @Bean ObjectMapper objectMapper() { return new ObjectMapper(); }
-        @Bean PostService postService(PostMapper posts, BarMapper bars, UserMapper users) { return new PostService(posts, bars, users); }
+
         @Bean PostMapper posts() {
             return mapper(PostMapper.class, (proxy, method, args) -> {
                 if (method.getName().equals("selectById")) return POSTS.get((Integer) args[0]);
