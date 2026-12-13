@@ -106,9 +106,11 @@ public class SecurityConfig {
                                 "/post/{postId}"
 
                         ).permitAll()
+                        .requestMatchers(HttpMethod.GET,"/").permitAll()
                         .requestMatchers(HttpMethod.GET, "/user/profile").authenticated()
                         .requestMatchers(HttpMethod.GET, "/user/{userId}", "/user/{userId}/posts").permitAll()
                         .requestMatchers(HttpMethod.GET,"/post/{postId}/comment").permitAll()
+
                         .anyRequest().authenticated()
                 )
 
