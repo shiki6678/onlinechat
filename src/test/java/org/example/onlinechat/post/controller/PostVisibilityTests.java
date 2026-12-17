@@ -12,6 +12,7 @@ import org.example.onlinechat.common.exception.ErrorCode;
 import org.example.onlinechat.common.exception.GlobalExceptionHandle;
 import org.example.onlinechat.config.SecurityConfig;
 import org.example.onlinechat.post.mapper.PostMapper;
+import org.example.onlinechat.post.mapper.PostLikeMapper;
 import org.example.onlinechat.post.mapper.CommentMapper;
 import org.example.onlinechat.post.pojo.entity.Post;
 import org.example.onlinechat.post.service.PostService;
@@ -58,6 +59,7 @@ class PostVisibilityTests {
     private static final Map<Integer, Post> POSTS = new HashMap<>();
     private static boolean concurrentChange;
     private static int updates;
+    private static int likeQueries;
     private static int deletes;
     private static boolean concurrentlyDeleted;
 
@@ -76,6 +78,8 @@ class PostVisibilityTests {
         SecurityContextHolder.clearContext();
         POSTS.clear();
         POSTS.put(12, post(12, 3, 1));
+        POSTS.get(12).setLikeCount(2L);
+        likeQueries = 0;
         POSTS.put(13, post(13, 3, 1));
         POSTS.put(14, post(14, 9, 1));
         concurrentChange = false; updates = 0;
@@ -95,6 +99,44 @@ class PostVisibilityTests {
                 .andExpect(jsonPath("$.data.canHide").value(viewerId == 3))
                 .andExpect(jsonPath("$.data.canRestore").value(false))
                 .andExpect(jsonPath("$.data.canDelete").value(viewerId == 3));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 3, 9, 10})
+    void likeStateUsesSessionAndSkipsGuestLookup(int viewerId) throws Exception {
+        var request = get("/post/12").param("userId", "9");
+        if (viewerId != 0) request.session(session(viewerId));
+        mvc.perform(request).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.likeCount").value(2))
+                .andExpect(jsonPath("$.data.liked").value(viewerId == 3 || viewerId == 9))
+                .andExpect(jsonPath("$.data.canLike").value(viewerId != 0));
+        assertEquals(viewerId == 0 ? 0 : 1, likeQueries);
+    }
+
+    @Test
+    void hiddenAuthorSeesExistingLikeButCannotToggle() throws Exception {
+        POSTS.get(12).setStatus(2);
+        mvc.perform(get("/post/12").session(session(3))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.likeCount").value(2))
+                .andExpect(jsonPath("$.data.liked").value(true))
+                .andExpect(jsonPath("$.data.canLike").value(false));
+    }
+
+    @Test
+    void invisiblePostsDoNotQueryLikes() throws Exception {
+        POSTS.get(12).setStatus(2);
+        mvc.perform(get("/post/12").session(session(9))).andExpect(status().isNotFound());
+        POSTS.get(12).setStatus(0);
+        mvc.perform(get("/post/12").session(session(3))).andExpect(status().isNotFound());
+        assertEquals(0, likeQueries);
+    }
+
+    @Test
+    void likesAreScopedToPostAndMissingCountDefaultsToZero() throws Exception {
+        mvc.perform(get("/post/13").session(session(9))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.likeCount").value(0))
+                .andExpect(jsonPath("$.data.liked").value(false))
+                .andExpect(jsonPath("$.data.canLike").value(true));
     }
 
     @Test
@@ -405,7 +447,12 @@ class PostVisibilityTests {
     static class TestConfig {
         @Bean ObjectMapper objectMapper() { return new ObjectMapper(); }
         @Bean PostService postService(PostMapper posts, BarMapper bars, UserMapper users, CommentMapper comments) {
-            return new PostService(posts, bars, users, comments);
+            var likes = mapper(PostLikeMapper.class, (proxy, method, args) -> {
+                if (!method.getName().equals("hasLiked")) throw new UnsupportedOperationException(method.getName());
+                likeQueries++;
+                return Integer.valueOf(12).equals(args[0]) && List.of(3, 9).contains(args[1]);
+            });
+            return new PostService(posts, bars, users, comments, likes);
         }
         // 本套件的隔离帖子没有评论；真实关联清理和回滚由临时表集成检查验证。
         @Bean CommentMapper comments() {

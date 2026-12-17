@@ -11,6 +11,14 @@ import org.example.onlinechat.post.pojo.entity.PostLike;
 @Mapper
 public interface PostLikeMapper extends BaseMapper<PostLike> {
 
+    @Select("""
+            SELECT EXISTS (
+                SELECT 1 FROM post_like
+                WHERE post_id = #{postId} AND user_id = #{userId} AND status = 1
+            )
+            """)
+    boolean hasLiked(@Param("postId") Integer postId, @Param("userId") Integer userId);
+
     @Insert("""
             INSERT INTO post_like (post_id, user_id, status, version)
             VALUES (#{postId}, #{userId}, 0, 0)

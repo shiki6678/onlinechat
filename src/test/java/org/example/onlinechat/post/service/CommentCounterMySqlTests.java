@@ -9,6 +9,7 @@ import org.example.onlinechat.common.LoginUser;
 import org.example.onlinechat.common.exception.BusinessException;
 import org.example.onlinechat.common.exception.ErrorCode;
 import org.example.onlinechat.post.mapper.CommentMapper;
+import org.example.onlinechat.post.mapper.PostLikeMapper;
 import org.example.onlinechat.post.mapper.PostMapper;
 import org.example.onlinechat.post.pojo.dto.CreateCommentDto;
 import org.example.onlinechat.post.pojo.dto.CreatePostDto;
@@ -273,6 +274,8 @@ class CommentCounterMySqlTests {
                     });
         }
         @Bean CommentService commentService(CommentMapper comments, PostMapper posts, UserMapper users) { return new CommentService(comments, posts, users); }
-        @Bean PostService postService(PostMapper posts, BarMapper bars, UserMapper users, CommentMapper comments) { return new PostService(posts, bars, users, comments); }
+        @Bean PostService postService(PostMapper posts, BarMapper bars, UserMapper users, CommentMapper comments) {
+            return new PostService(posts, bars, users, comments, unused(PostLikeMapper.class));
+        }
     }
 }

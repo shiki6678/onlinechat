@@ -3,6 +3,9 @@ package org.example.onlinechat.post.service;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
 import org.example.onlinechat.common.LoginUser;
+import org.example.onlinechat.bar.mapper.BarMapper;
+import org.example.onlinechat.post.mapper.CommentMapper;
+import org.example.onlinechat.user.mapper.UserMapper;
 import org.example.onlinechat.common.exception.BusinessException;
 import org.example.onlinechat.post.mapper.PostLikeMapper;
 import org.example.onlinechat.post.mapper.PostMapper;
@@ -26,6 +29,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
 
 /** 仅使用单连接临时表和带随机前缀的 Redis 键，不向业务表写入数据。 */
 @EnabledIfSystemProperty(named = "verify.likes", matches = "true")
@@ -37,6 +41,7 @@ class PostLikeIntegrationTests {
     private static LettuceConnectionFactory factory;
     private static StringRedisTemplate redis;
     private static PostLikeService service;
+    private static PostService posts;
 
     @BeforeAll
     static void start() throws Exception {
@@ -72,6 +77,8 @@ class PostLikeIntegrationTests {
         });
         service = new PostLikeService(redis, session.getMapper(PostLikeMapper.class),
                 session.getMapper(PostMapper.class), new TransactionTemplate(new DataSourceTransactionManager(source)));
+        posts = new PostService(session.getMapper(PostMapper.class), mock(BarMapper.class),
+                mock(UserMapper.class), mock(CommentMapper.class), session.getMapper(PostLikeMapper.class));
     }
 
     @BeforeEach
@@ -94,6 +101,26 @@ class PostLikeIntegrationTests {
         assertEquals(status, db.queryForObject("SELECT status FROM post_like WHERE user_id=3", Integer.class));
         assertEquals(version, db.queryForObject("SELECT version FROM post_like WHERE user_id=3", Integer.class));
         assertEquals(count, db.queryForObject("SELECT like_count FROM post", Integer.class));
+    }
+
+    @Test
+    void detailReflectsPersistedLikeAndCancellation() {
+        assertFalse(posts.getPostDetail(12, USER).getLiked());
+        service.postLike(USER, 12, 1);
+        var liked = posts.getPostDetail(12, USER);
+        assertTrue(liked.getLiked());
+        assertTrue(liked.getCanLike());
+        assertEquals(1L, liked.getLikeCount());
+        var other = posts.getPostDetail(12, new LoginUser(4));
+        assertFalse(other.getLiked());
+        assertEquals(1L, other.getLikeCount());
+        service.postLike(USER, 12, 0);
+        var cancelled = posts.getPostDetail(12, USER);
+        assertFalse(cancelled.getLiked());
+        assertEquals(0L, cancelled.getLikeCount());
+        service.postLike(USER, 12, 1);
+        cleanRedis();
+        assertTrue(posts.getPostDetail(12, USER).getLiked());
     }
 
     @Test

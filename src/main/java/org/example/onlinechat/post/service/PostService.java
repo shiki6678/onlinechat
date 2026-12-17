@@ -14,6 +14,7 @@ import org.example.onlinechat.common.exception.BusinessException;
 import org.example.onlinechat.common.exception.ErrorCode;
 import org.example.onlinechat.config.DefaultAvatarUtils;
 import org.example.onlinechat.post.mapper.CommentMapper;
+import org.example.onlinechat.post.mapper.PostLikeMapper;
 import org.example.onlinechat.post.mapper.PostMapper;
 import org.example.onlinechat.post.pojo.dto.CreatePostDto;
 import org.example.onlinechat.post.pojo.entity.Comment;
@@ -35,6 +36,7 @@ public class PostService {
     private final BarMapper barMapper;
     private final UserMapper userMapper;
     private final CommentMapper commentMapper;
+    private final PostLikeMapper postLikeMapper;
 
     public CreatePostVo createPost(CreatePostDto createPostDto,Integer userid) {
         Post post=new Post();
@@ -55,6 +57,7 @@ public class PostService {
         return createPostVo;
     }
 
+    @Transactional(readOnly = true)
     public GetPostDetailVo getPostDetail(Integer postId, LoginUser loginUser) {
         if (postId == null || postId <= 0) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED);
@@ -65,13 +68,18 @@ public class PostService {
             throw new BusinessException(ErrorCode.POST_NOT_FOUND);
         }
         boolean isSelf = userId != null && userId.equals(post.getAuthorId());
-        if (!Integer.valueOf(1).equals(post.getStatus()) &&
+        boolean isPublic = Integer.valueOf(1).equals(post.getStatus());
+        if (!isPublic &&
                 !(isSelf && Integer.valueOf(2).equals(post.getStatus()))) {
             throw new BusinessException(ErrorCode.POST_NOT_FOUND);
         }
 
         GetPostDetailVo getPostDetail=new GetPostDetailVo();
         BeanUtils.copyProperties(post,getPostDetail);
+        boolean signedIn = userId != null && userId > 0;
+        getPostDetail.setLikeCount(post.getLikeCount() == null ? 0L : post.getLikeCount());
+        getPostDetail.setLiked(signedIn && postLikeMapper.hasLiked(postId, userId));
+        getPostDetail.setCanLike(signedIn && isPublic);
 
         User user=userMapper.selectById(post.getAuthorId());
         PostAuthorVo author=new PostAuthorVo();
@@ -86,7 +94,7 @@ public class PostService {
 
         }
         boolean canHide = isSelf
-                && Integer.valueOf(1).equals(post.getStatus())
+                && isPublic
                 && user != null
                 && Integer.valueOf(1).equals(user.getStatus());
 

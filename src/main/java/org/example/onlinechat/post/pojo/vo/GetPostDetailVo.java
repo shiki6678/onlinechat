@@ -14,6 +14,10 @@ public class GetPostDetailVo {
     private LocalDateTime createTime;
     private PostAuthorVo author;
     private Integer status;
+    private Long likeCount;
+    private Boolean liked;
+    /** 当前会话是否可以点赞或取消点赞。 */
+    private Boolean canLike;
     private Boolean canHide;
     private Boolean canRestore;
     private Boolean canDelete;
