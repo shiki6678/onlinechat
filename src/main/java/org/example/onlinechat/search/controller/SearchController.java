@@ -24,4 +24,10 @@ public class SearchController {
                                       @RequestParam(defaultValue = "1") Integer page) {
         return Result.success(searchService.getBarSearch(keyword, page));
     }
+
+    @GetMapping("/user")
+    public Result userSearchController(@RequestParam String keyword,
+                                       @RequestParam(defaultValue = "1") Integer page) {
+        return Result.success(searchService.getUserSearch(keyword, page));
+    }
 }

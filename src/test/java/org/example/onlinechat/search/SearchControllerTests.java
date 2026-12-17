@@ -15,6 +15,7 @@ import org.example.onlinechat.post.pojo.entity.Post;
 import org.example.onlinechat.search.controller.SearchController;
 import org.example.onlinechat.search.service.SearchService;
 import org.example.onlinechat.user.mapper.UserMapper;
+import org.example.onlinechat.user.pojo.entity.User;
 import org.junit.jupiter.api.*;
 import org.springframework.context.annotation.*;
 import org.springframework.mock.web.MockServletContext;
@@ -37,6 +38,7 @@ class SearchControllerTests {
     private static MockMvc mvc;
     private static PostMapper posts;
     private static BarMapper bars;
+    private static UserMapper users;
 
     @Configuration(proxyBeanMethods = false)
     @EnableWebSecurity
@@ -55,12 +57,14 @@ class SearchControllerTests {
         assistant.setCurrentNamespace("searchTest");
         TableInfoHelper.initTableInfo(assistant, Post.class);
         TableInfoHelper.initTableInfo(assistant, Bar.class);
+        TableInfoHelper.initTableInfo(assistant, User.class);
         context = new AnnotationConfigWebApplicationContext();
         context.setServletContext(new MockServletContext());
         context.register(Config.class);
         context.refresh();
         posts = context.getBean(PostMapper.class);
         bars = context.getBean(BarMapper.class);
+        users = context.getBean(UserMapper.class);
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
     }
 
@@ -68,7 +72,68 @@ class SearchControllerTests {
     static void close() { context.close(); }
 
     @BeforeEach
-    void resetMapper() { reset(posts, bars); }
+    void resetMapper() { reset(posts, bars, users); }
+
+    @Test
+    void guestSearchesActiveUsersByNicknameWithPublicFieldsOnly() throws Exception {
+        when(users.selectPage(any(), any())).thenAnswer(call -> {
+            Page<User> page = call.getArgument(0);
+            LambdaQueryWrapper<User> query = call.getArgument(1);
+            assertEquals(2, page.getCurrent());
+            assertEquals(20, page.getSize());
+            assertEquals("user_id,username,avatar,bio", query.getSqlSelect().replace(" ", ""));
+            String sql = query.getSqlSegment().replaceAll("#\\{[^}]+}", "?").replace(", ", ",");
+            assertEquals("(status = ? AND username LIKE ? ESCAPE '!') ORDER BY create_time DESC,user_id DESC", sql);
+            var params = query.getParamNameValuePairs().values();
+            assertTrue(params.contains(1));
+            assertTrue(params.contains("%小!_!%!!%"));
+            User user = new User();
+            user.setUserId(8);
+            user.setUsername("小_%!");
+            user.setAvatar("/avatar.png");
+            user.setBio("简介");
+            user.setEmail("test@example.invalid");
+            user.setAge(20);
+            User other = new User();
+            other.setUserId(7);
+            other.setUsername("小_%!2");
+            page.setTotal(22);
+            page.setRecords(java.util.List.of(user, other));
+            return page;
+        });
+        mvc.perform(get("/search/user").param("keyword", " 小_%! ").param("page", "2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.current").value(2))
+                .andExpect(jsonPath("$.data.total").value(22))
+                .andExpect(jsonPath("$.data.records[0]", org.hamcrest.Matchers.aMapWithSize(4)))
+                .andExpect(jsonPath("$.data.records[0].userId").value(8))
+                .andExpect(jsonPath("$.data.records[0].username").value("小_%!"))
+                .andExpect(jsonPath("$.data.records[0].avatar").value("/avatar.png"))
+                .andExpect(jsonPath("$.data.records[0].bio").value("简介"))
+                .andExpect(jsonPath("$.data.records[1].avatar").value(DefaultAvatarUtils.USER_DEFAULT_AVATAR));
+        verifyNoInteractions(posts, bars);
+    }
+
+    @Test
+    void emptyUserSearchDefaultsToFirstPage() throws Exception {
+        when(users.selectPage(any(), any())).thenAnswer(call -> call.getArgument(0));
+        mvc.perform(get("/search/user").param("keyword", "小明"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.current").value(1))
+                .andExpect(jsonPath("$.data.records").isEmpty());
+    }
+
+    @Test
+    void invalidUserSearchSkipsDatabase() throws Exception {
+        for (var request : java.util.List.of(
+                get("/search/user").param("keyword", "　"),
+                get("/search/user").param("keyword", "字".repeat(51)),
+                get("/search/user").param("keyword", "小明").param("page", "0"))) {
+            mvc.perform(request).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.errorCode").value("VALIDATION_FAILED"));
+        }
+        verifyNoInteractions(users);
+    }
 
     @Test
     void guestSearchesBarNamesInNewestFirstOrder() throws Exception {
@@ -110,7 +175,7 @@ class SearchControllerTests {
 
     @Test
     void missingKeywordIsRejectedBySpringMvc() throws Exception {
-        for (String path : java.util.List.of("/search/post", "/search/bar")) {
+        for (String path : java.util.List.of("/search/post", "/search/bar", "/search/user")) {
             mvc.perform(get(path))
                     .andExpect(status().isBadRequest())
                     .andExpect(result -> assertInstanceOf(MissingServletRequestParameterException.class,
@@ -118,7 +183,7 @@ class SearchControllerTests {
                     .andExpect(jsonPath("$.errorCode").value("VALIDATION_FAILED"))
                     .andExpect(jsonPath("$.msg").value("缺少必填参数 keyword"));
         }
-        verifyNoInteractions(bars, posts);
+        verifyNoInteractions(bars, posts, users);
     }
 
     @Test

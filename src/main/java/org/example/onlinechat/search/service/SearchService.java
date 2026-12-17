@@ -15,6 +15,7 @@ import org.example.onlinechat.post.pojo.vo.BarInfoVo;
 import org.example.onlinechat.post.pojo.vo.PostAuthorVo;
 import org.example.onlinechat.search.pojo.vo.GetSearchBarVo;
 import org.example.onlinechat.search.pojo.vo.GetSearchPostVo;
+import org.example.onlinechat.search.pojo.vo.GetSearchUserVo;
 import org.example.onlinechat.user.mapper.UserMapper;
 import org.example.onlinechat.user.pojo.entity.User;
 import org.springframework.beans.BeanUtils;
@@ -43,6 +44,24 @@ public class SearchService {
         }
         // 显式指定 ! 为 LIKE 转义符，反斜杠按普通字符匹配。
         return "%" + term.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+    }
+
+    public IPage<GetSearchUserVo> getUserSearch(String keyword, Integer page) {
+        String pattern = buildSearchPattern(keyword, page);
+        LambdaQueryWrapper<User> wrapper = new LambdaQueryWrapper<User>()
+                .select(User::getUserId, User::getUsername, User::getAvatar, User::getBio)
+                .eq(User::getStatus, 1)
+                .apply("username LIKE {0} ESCAPE '!'", pattern)
+                .orderByDesc(User::getCreateTime, User::getUserId);
+        Page<User> results = userMapper.selectPage(new Page<>(page, 20), wrapper);
+        return results.convert(user -> {
+            GetSearchUserVo vo = new GetSearchUserVo();
+            BeanUtils.copyProperties(user, vo);
+            if (vo.getAvatar() == null || vo.getAvatar().isBlank()) {
+                vo.setAvatar(DefaultAvatarUtils.USER_DEFAULT_AVATAR);
+            }
+            return vo;
+        });
     }
 
     public IPage<GetSearchBarVo> getBarSearch(String keyword, Integer page) {
