@@ -90,7 +90,7 @@ public class SearchService {
                         Post::getAuthorId,
                         Post::getTitle,
                         Post::getCreateTime,
-                        Post::getCount)
+                        Post::getCount, Post::getLikeCount)
                 .eq(Post::getStatus, 1)
                 .and(query -> query.apply("content LIKE {0} ESCAPE '!'", pattern)
                         .or()
@@ -128,6 +128,7 @@ public class SearchService {
                     GetSearchPostVo vo = new GetSearchPostVo();
                     BeanUtils.copyProperties(post, vo);
                     vo.setCount(post.getCount() == null ? 0L : post.getCount());
+                    vo.setLikeCount(post.getLikeCount() == null ? 0L : post.getLikeCount());
                     User user = post.getAuthorId() == null
                             ? null : users.get(post.getAuthorId());
                     PostAuthorVo author = new PostAuthorVo();

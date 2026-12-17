@@ -58,7 +58,7 @@ public class BarPostService {
                 Post::getAuthorId,
                 Post::getTitle,
                 Post::getCreateTime,
-                Post::getCount
+                Post::getCount, Post::getLikeCount
                 )
                 .eq(Post::getBarId, barId)
                 .eq(Post::getStatus, 1)
@@ -91,6 +91,7 @@ public class BarPostService {
                     GetBarPostsVo vo = new GetBarPostsVo();
                     BeanUtils.copyProperties(post, vo);
                     vo.setCount(post.getCount() == null ? 0L : post.getCount());
+                    vo.setLikeCount(post.getLikeCount() == null ? 0L : post.getLikeCount());
                     User user = post.getAuthorId() == null
                             ? null : authors.get(post.getAuthorId());
                     PostAuthorVo author = new PostAuthorVo();

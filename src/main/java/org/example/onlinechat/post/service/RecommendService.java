@@ -51,7 +51,7 @@ public class RecommendService {
                 Post::getAuthorId,
                 Post::getTitle,
                 Post::getCreateTime,
-                Post::getCount
+                Post::getCount, Post::getLikeCount
                 )
                 .eq(Post::getStatus, 1)
                 .orderByDesc(Post::getCount,Post::getCreateTime,Post::getPostId);
@@ -85,6 +85,7 @@ public class RecommendService {
                     GetRecommendVo vo=new GetRecommendVo();
                     BeanUtils.copyProperties(post,vo);
                     vo.setCount(post.getCount() == null ? 0L : post.getCount());
+                    vo.setLikeCount(post.getLikeCount() == null ? 0L : post.getLikeCount());
                     User user = post.getAuthorId() == null
                             ? null : users.get(post.getAuthorId());
                     PostAuthorVo author = new PostAuthorVo();

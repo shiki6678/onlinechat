@@ -13,6 +13,7 @@ public class GetSearchPostVo {
     private Integer authorId;
     private String title;
     private Long count;
+    private Long likeCount;
     private LocalDateTime createTime;
     private PostAuthorVo author;
     private BarInfoVo barInfo;

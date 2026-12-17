@@ -55,7 +55,7 @@ class UserPostServiceTests {
             LambdaQueryWrapper<Post> query = invocation.getArgument(1);
             assertEquals(2, page.getCurrent());
             assertEquals(20, page.getSize());
-            assertEquals("post_id,title,create_time,bar_id,status,`count`", query.getSqlSelect());
+            assertEquals("post_id,title,create_time,bar_id,status,`count`,like_count", query.getSqlSelect());
             String sql = query.getSqlSegment();
             assertTrue(sql.contains("author_id ="));
             assertTrue(sql.contains("status ="));
@@ -94,7 +94,7 @@ class UserPostServiceTests {
         when(postMapper.selectPage(any(Page.class), any(Wrapper.class))).thenAnswer(invocation -> {
             Page<Post> page = invocation.getArgument(0);
             LambdaQueryWrapper<Post> query = invocation.getArgument(1);
-            assertEquals("post_id,title,create_time,bar_id,status,`count`", query.getSqlSelect());
+            assertEquals("post_id,title,create_time,bar_id,status,`count`,like_count", query.getSqlSelect());
             String sql = query.getSqlSegment();
             assertTrue(sql.contains("author_id ="));
             assertTrue(sql.contains("status IN"));
@@ -175,12 +175,12 @@ class UserPostServiceTests {
     @Test
     void preservesCounterValuesAndDefaultsLegacyNullToZero() {
         Post missingCount = post(12, 7); missingCount.setCount(null);
-        Post maximum = post(13, 7); maximum.setCount(4294967295L);
+        Post maximum = post(13, 7); maximum.setCount(4294967295L); maximum.setLikeCount(4294967295L);
         stubPage(1, List.of(missingCount, maximum));
         when(barMapper.selectList(any(Wrapper.class))).thenReturn(List.of());
         var records = service.getUserPosts(3, 1, null).getRecords();
-        assertEquals(0L, records.getFirst().getCount());
-        assertEquals(4294967295L, records.getLast().getCount());
+        assertEquals(0L, records.getFirst().getCount()); assertEquals(0L, records.getFirst().getLikeCount());
+        assertEquals(4294967295L, records.getLast().getCount()); assertEquals(4294967295L, records.getLast().getLikeCount());
     }
 
     private void stubPage(int current, List<Post> posts) {

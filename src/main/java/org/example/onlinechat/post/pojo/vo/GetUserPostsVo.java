@@ -13,4 +13,5 @@ public class GetUserPostsVo {
     private String barName;
     private Integer status;
     private Long count;
+    private Long likeCount;
 }
