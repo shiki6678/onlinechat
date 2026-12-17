@@ -17,4 +17,5 @@ public class RecommendController {
     public Result getRecommend(@RequestParam(defaultValue = "1")Integer page){
         return Result.success(recommendService.getRecommend(page));
     }
+
 }

@@ -17,6 +17,7 @@ import org.example.onlinechat.post.pojo.vo.PostAuthorVo;
 import org.example.onlinechat.user.mapper.UserMapper;
 import org.example.onlinechat.user.pojo.entity.User;
 import org.springframework.beans.BeanUtils;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 import java.util.Map;
@@ -31,7 +32,15 @@ public class RecommendService {
     private final PostMapper postMapper;
     private final UserMapper userMapper;
     private final BarMapper barMapper;
+    private final StringRedisTemplate stringRedisTemplate;
     public IPage<GetRecommendVo> getRecommend(Integer page) {
+
+
+
+
+
+
+        //数据不存在
         if(page<=0){
             throw new BusinessException(ErrorCode.VALIDATION_FAILED);
         }
