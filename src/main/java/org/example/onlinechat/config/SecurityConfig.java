@@ -103,7 +103,8 @@ public class SecurityConfig {
                                 "/auth/csrf",
                                 "/bar/{barId}",
                                 "/bar/{barId}/posts",
-                                "/post/{postId}"
+                                "/post/{postId}",
+                                "/search/post"
 
                         ).permitAll()
                         .requestMatchers(HttpMethod.GET,"/").permitAll()
