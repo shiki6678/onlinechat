@@ -13,9 +13,11 @@ import java.time.LocalDateTime;
 @NoArgsConstructor
 public class PostLike {
     @TableId(value = "id", type = IdType.AUTO)
-    private Integer Id;
+    private Long id;
     private Integer postId;
     private Integer userId;
-    private Integer version;
+    /** 0 未点赞，1 已点赞。取消后保留版本。 */
+    private Integer status;
+    private Long version;
     private LocalDateTime createTime;
 }

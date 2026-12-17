@@ -24,6 +24,7 @@ public class Post {
     /** 正常评论数；数据库为 INT UNSIGNED，使用 Long 接收其完整范围。 */
     @TableField("`count`")
     private Long count;
+    private Long likeCount;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
 }

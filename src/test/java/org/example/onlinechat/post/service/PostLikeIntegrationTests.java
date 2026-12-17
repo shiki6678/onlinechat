@@ -1,0 +1,156 @@
+package org.example.onlinechat.post.service;
+
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
+import org.example.onlinechat.common.LoginUser;
+import org.example.onlinechat.common.exception.BusinessException;
+import org.example.onlinechat.post.mapper.PostLikeMapper;
+import org.example.onlinechat.post.mapper.PostMapper;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.mybatis.spring.SqlSessionTemplate;
+import org.springframework.boot.env.YamlPropertySourceLoader;
+import org.springframework.core.env.StandardEnvironment;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.serializer.StringRedisSerializer;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** 仅使用单连接临时表和带随机前缀的 Redis 键，不向业务表写入数据。 */
+@EnabledIfSystemProperty(named = "verify.likes", matches = "true")
+class PostLikeIntegrationTests {
+    private static final LoginUser USER = new LoginUser(3);
+    private static final List<String> KEYS = List.of("like:users:{12}", "like:count:{12}", "like:ver:{12}");
+    private static Connection connection;
+    private static JdbcTemplate db;
+    private static LettuceConnectionFactory factory;
+    private static StringRedisTemplate redis;
+    private static PostLikeService service;
+
+    @BeforeAll
+    static void start() throws Exception {
+        var env = new StandardEnvironment();
+        new YamlPropertySourceLoader().load("test", new ClassPathResource("application.yml"))
+                .forEach(env.getPropertySources()::addLast);
+        connection = DriverManager.getConnection(env.getRequiredProperty("spring.datasource.url"),
+                env.getRequiredProperty("spring.datasource.username"), env.getProperty("spring.datasource.password", ""));
+        var source = new SingleConnectionDataSource(connection, true);
+        db = new JdbcTemplate(source);
+        for (String table : List.of("post", "post_like")) {
+            db.execute("CREATE TEMPORARY TABLE like_test_template LIKE " + table);
+            db.execute("CREATE TEMPORARY TABLE " + table + " LIKE like_test_template");
+            db.execute("DROP TEMPORARY TABLE like_test_template");
+            assertTrue(db.queryForMap("SHOW CREATE TABLE " + table).get("Create Table")
+                    .toString().contains("CREATE TEMPORARY TABLE"));
+        }
+        var config = new MybatisConfiguration();
+        config.setMapUnderscoreToCamelCase(true);
+        var bean = new MybatisSqlSessionFactoryBean();
+        bean.setConfiguration(config);
+        bean.setDataSource(source);
+        bean.afterPropertiesSet();
+        config.addMapper(PostMapper.class);
+        config.addMapper(PostLikeMapper.class);
+        var session = new SqlSessionTemplate(bean.getObject());
+        factory = new LettuceConnectionFactory("localhost", 6379);
+        factory.afterPropertiesSet();
+        redis = new StringRedisTemplate(factory);
+        String prefix = "test:" + UUID.randomUUID() + ":";
+        redis.setKeySerializer(new StringRedisSerializer() {
+            @Override public byte[] serialize(String key) { return super.serialize(prefix + key); }
+        });
+        service = new PostLikeService(redis, session.getMapper(PostLikeMapper.class),
+                session.getMapper(PostMapper.class), new TransactionTemplate(new DataSourceTransactionManager(source)));
+    }
+
+    @BeforeEach
+    void reset() {
+        db.update("DELETE FROM post_like");
+        db.update("DELETE FROM post");
+        db.update("INSERT INTO post(post_id,bar_id,author_id,title,content) VALUES(12,7,3,'test','test')");
+    }
+
+    @AfterEach
+    void cleanRedis() { redis.delete(KEYS); }
+
+    @AfterAll
+    static void close() throws Exception {
+        if (connection != null) connection.close();
+        if (factory != null) factory.destroy();
+    }
+
+    private void check(int status, int version, int count) {
+        assertEquals(status, db.queryForObject("SELECT status FROM post_like WHERE user_id=3", Integer.class));
+        assertEquals(version, db.queryForObject("SELECT version FROM post_like WHERE user_id=3", Integer.class));
+        assertEquals(count, db.queryForObject("SELECT like_count FROM post", Integer.class));
+    }
+
+    @Test
+    void repeatedOperationsAndIndependentUsers() {
+        service.postLike(USER, 12, 0);
+        assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM post_like", Integer.class));
+        service.postLike(USER, 12, 1);
+        service.postLike(USER, 12, 1);
+        check(1, 1, 1);
+        service.postLike(new LoginUser(4), 12, 1);
+        check(1, 1, 2);
+        service.postLike(USER, 12, 0);
+        service.postLike(USER, 12, 0);
+        check(0, 2, 1);
+        assertEquals("1", redis.opsForValue().get(KEYS.get(1)));
+        assertEquals("2", redis.opsForHash().get(KEYS.get(2), "3"));
+        service.postLike(USER, 12, 1);
+        check(1, 3, 2);
+    }
+
+    @Test
+    void olderVersionCannotOverwriteDatabase() {
+        db.update("INSERT INTO post_like(post_id,user_id,status,version) VALUES(12,3,0,2)");
+        service.postLike(USER, 12, 1);
+        check(0, 2, 0);
+    }
+
+    @Test
+    void skippedIntermediateVersionOnlyAdvancesVersion() {
+        redis.opsForSet().add(KEYS.get(0), "3");
+        redis.opsForHash().put(KEYS.get(2), "3", "1");
+        service.postLike(USER, 12, 0);
+        check(0, 2, 0);
+    }
+
+    @Test
+    void failedDecrementRollsBackRelationAndSameRequestCanRetry() {
+        service.postLike(USER, 12, 1);
+        db.update("UPDATE post SET like_count=0");
+        assertThrows(BusinessException.class, () -> service.postLike(USER, 12, 0));
+        check(1, 1, 0);
+        db.update("UPDATE post SET like_count=1");
+        service.postLike(USER, 12, 0);
+        check(0, 2, 0);
+    }
+
+    @Test
+    void rejectsInvalidOrInvisibleTargetsBeforeRedis() {
+        assertThrows(BusinessException.class, () -> service.postLike(null, 12, 1));
+        assertThrows(BusinessException.class, () -> service.postLike(USER, 12, 2));
+        assertThrows(BusinessException.class, () -> service.postLike(USER, 12, null));
+        for (int status : List.of(0, 2)) {
+            db.update("UPDATE post SET status=?", status);
+            assertThrows(BusinessException.class, () -> service.postLike(USER, 12, 1));
+        }
+        db.update("DELETE FROM post");
+        assertThrows(BusinessException.class, () -> service.postLike(USER, 12, 1));
+        assertEquals(0L, redis.countExistingKeys(KEYS));
+    }
+}
