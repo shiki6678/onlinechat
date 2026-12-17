@@ -6,6 +6,8 @@ import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.example.onlinechat.bar.mapper.BarMapper;
+import org.example.onlinechat.bar.pojo.entity.Bar;
+import org.example.onlinechat.config.DefaultAvatarUtils;
 import org.example.onlinechat.common.exception.GlobalExceptionHandle;
 import org.example.onlinechat.config.SecurityConfig;
 import org.example.onlinechat.post.mapper.PostMapper;
@@ -16,6 +18,7 @@ import org.example.onlinechat.user.mapper.UserMapper;
 import org.junit.jupiter.api.*;
 import org.springframework.context.annotation.*;
 import org.springframework.mock.web.MockServletContext;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -33,6 +36,7 @@ class SearchControllerTests {
     private static AnnotationConfigWebApplicationContext context;
     private static MockMvc mvc;
     private static PostMapper posts;
+    private static BarMapper bars;
 
     @Configuration(proxyBeanMethods = false)
     @EnableWebSecurity
@@ -50,11 +54,13 @@ class SearchControllerTests {
         var assistant = new MapperBuilderAssistant(new MybatisConfiguration(), "searchTest");
         assistant.setCurrentNamespace("searchTest");
         TableInfoHelper.initTableInfo(assistant, Post.class);
+        TableInfoHelper.initTableInfo(assistant, Bar.class);
         context = new AnnotationConfigWebApplicationContext();
         context.setServletContext(new MockServletContext());
         context.register(Config.class);
         context.refresh();
         posts = context.getBean(PostMapper.class);
+        bars = context.getBean(BarMapper.class);
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
     }
 
@@ -62,7 +68,70 @@ class SearchControllerTests {
     static void close() { context.close(); }
 
     @BeforeEach
-    void resetMapper() { reset(posts); }
+    void resetMapper() { reset(posts, bars); }
+
+    @Test
+    void guestSearchesBarNamesInNewestFirstOrder() throws Exception {
+        when(bars.selectPage(any(), any())).thenAnswer(call -> {
+            Page<Bar> page = call.getArgument(0);
+            LambdaQueryWrapper<Bar> query = call.getArgument(1);
+            assertEquals(2, page.getCurrent());
+            assertEquals(20, page.getSize());
+            String sql = query.getSqlSegment().replaceAll("#\\{[^}]+}", "?").replace(", ", ",");
+            assertEquals("(bar_name LIKE ? ESCAPE '!') ORDER BY create_time DESC,bar_id DESC", sql);
+            assertTrue(query.getParamNameValuePairs().containsValue("%Java!%!_!!%"));
+            page.setTotal(22);
+            page.setRecords(java.util.List.of(
+                    new Bar(8, "Java%_!!", "/bar.png", "交流", 42, null),
+                    new Bar(7, "Java%_!", " ", null, 43, null)));
+            return page;
+        });
+        mvc.perform(get("/search/bar").param("keyword", " Java%_! ").param("page", "2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.current").value(2))
+                .andExpect(jsonPath("$.data.total").value(22))
+                .andExpect(jsonPath("$.data.records[0].barId").value(8))
+                .andExpect(jsonPath("$.data.records[0].barName").value("Java%_!!"))
+                .andExpect(jsonPath("$.data.records[0].barAvatar").value("/bar.png"))
+                .andExpect(jsonPath("$.data.records[0].barBio").value("交流"))
+                .andExpect(jsonPath("$.data.records[0].createId").doesNotExist())
+                .andExpect(jsonPath("$.data.records[1].barAvatar").value(DefaultAvatarUtils.BAR_DEFAULT_AVATAR));
+        verifyNoInteractions(posts);
+    }
+
+    @Test
+    void emptyBarSearchDefaultsToFirstPage() throws Exception {
+        when(bars.selectPage(any(), any())).thenAnswer(call -> call.getArgument(0));
+        mvc.perform(get("/search/bar").param("keyword", "Java"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.current").value(1))
+                .andExpect(jsonPath("$.data.records").isEmpty());
+    }
+
+    @Test
+    void missingKeywordIsRejectedBySpringMvc() throws Exception {
+        for (String path : java.util.List.of("/search/post", "/search/bar")) {
+            mvc.perform(get(path))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(result -> assertInstanceOf(MissingServletRequestParameterException.class,
+                            result.getResolvedException()))
+                    .andExpect(jsonPath("$.errorCode").value("VALIDATION_FAILED"))
+                    .andExpect(jsonPath("$.msg").value("缺少必填参数 keyword"));
+        }
+        verifyNoInteractions(bars, posts);
+    }
+
+    @Test
+    void invalidBarSearchSkipsDatabase() throws Exception {
+        for (var request : java.util.List.of(
+                get("/search/bar").param("keyword", ""),
+                get("/search/bar").param("keyword", "　"),
+                get("/search/bar").param("keyword", "字".repeat(51)),
+                get("/search/bar").param("keyword", "Java").param("page", "-1"))) {
+            mvc.perform(request).andExpect(jsonPath("$.errorCode").value("VALIDATION_FAILED"));
+        }
+        verifyNoInteractions(bars, posts);
+    }
 
     @Test
     void guestSearchUsesLiteralKeywordAndNewestPublicPosts() throws Exception {
@@ -94,7 +163,7 @@ class SearchControllerTests {
     @Test
     void invalidRequestsNeverQueryPosts() throws Exception {
         for (var request : java.util.List.of(
-                get("/search/post"),
+                get("/search/post").param("keyword", ""),
                 get("/search/post").param("keyword", " \t　"),
                 get("/search/post").param("keyword", "字".repeat(51)),
                 get("/search/post").param("keyword", "Java").param("page", "0"))) {

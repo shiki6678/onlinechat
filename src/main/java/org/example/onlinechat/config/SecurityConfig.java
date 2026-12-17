@@ -104,7 +104,8 @@ public class SecurityConfig {
                                 "/bar/{barId}",
                                 "/bar/{barId}/posts",
                                 "/post/{postId}",
-                                "/search/post"
+                                "/search/post",
+                                "/search/bar"
 
                         ).permitAll()
                         .requestMatchers(HttpMethod.GET,"/").permitAll()

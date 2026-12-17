@@ -7,6 +7,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -99,6 +100,14 @@ public class GlobalExceptionHandle {
                         code, "请求体缺失、格式错误或字段类型不正确"));
     }
 
+
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<Result> handleMissingRequestParameter(
+            MissingServletRequestParameterException e) {
+        ErrorCode code = ErrorCode.VALIDATION_FAILED;
+        return ResponseEntity.status(statusOf(code))
+                .body(Result.error(code, "缺少必填参数 " + e.getParameterName()));
+    }
 
     //请求参数类型异常处理
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)

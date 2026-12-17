@@ -14,8 +14,14 @@ import org.springframework.web.bind.annotation.RestController;
 public class SearchController {
     private final SearchService searchService;
     @GetMapping("/post")
-    public Result postSearchController(@RequestParam(required = false) String keyword,
+    public Result postSearchController(@RequestParam String keyword,
                                        @RequestParam(defaultValue = "1") Integer page) {
         return Result.success(searchService.getPostSearch(keyword, page));
+    }
+
+    @GetMapping("/bar")
+    public Result barSearchController(@RequestParam String keyword,
+                                      @RequestParam(defaultValue = "1") Integer page) {
+        return Result.success(searchService.getBarSearch(keyword, page));
     }
 }

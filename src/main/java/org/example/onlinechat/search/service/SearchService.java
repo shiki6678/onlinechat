@@ -13,6 +13,7 @@ import org.example.onlinechat.post.mapper.PostMapper;
 import org.example.onlinechat.post.pojo.entity.Post;
 import org.example.onlinechat.post.pojo.vo.BarInfoVo;
 import org.example.onlinechat.post.pojo.vo.PostAuthorVo;
+import org.example.onlinechat.search.pojo.vo.GetSearchBarVo;
 import org.example.onlinechat.search.pojo.vo.GetSearchPostVo;
 import org.example.onlinechat.user.mapper.UserMapper;
 import org.example.onlinechat.user.pojo.entity.User;
@@ -32,7 +33,7 @@ public class SearchService {
     private final UserMapper userMapper;
     private final BarMapper barMapper;
 
-    public IPage<GetSearchPostVo> getPostSearch(String keyword, Integer page) {
+    private String buildSearchPattern(String keyword, Integer page) {
         if (page == null || page <= 0 || keyword == null || keyword.isBlank()) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED);
         }
@@ -41,7 +42,28 @@ public class SearchService {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED);
         }
         // 显式指定 ! 为 LIKE 转义符，反斜杠按普通字符匹配。
-        String pattern = "%" + term.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+        return "%" + term.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+    }
+
+    public IPage<GetSearchBarVo> getBarSearch(String keyword, Integer page) {
+        String pattern = buildSearchPattern(keyword, page);
+        LambdaQueryWrapper<Bar> wrapper = new LambdaQueryWrapper<Bar>()
+                .select(Bar::getBarId, Bar::getBarName, Bar::getBarAvatar, Bar::getBarBio)
+                .apply("bar_name LIKE {0} ESCAPE '!'", pattern)
+                .orderByDesc(Bar::getCreateTime, Bar::getBarId);
+        Page<Bar> results = barMapper.selectPage(new Page<>(page, 20), wrapper);
+        return results.convert(bar -> {
+            GetSearchBarVo vo = new GetSearchBarVo();
+            BeanUtils.copyProperties(bar, vo);
+            if (vo.getBarAvatar() == null || vo.getBarAvatar().isBlank()) {
+                vo.setBarAvatar(DefaultAvatarUtils.BAR_DEFAULT_AVATAR);
+            }
+            return vo;
+        });
+    }
+
+    public IPage<GetSearchPostVo> getPostSearch(String keyword, Integer page) {
+        String pattern = buildSearchPattern(keyword, page);
         LambdaQueryWrapper<Post> wrapper = new LambdaQueryWrapper<>();
         wrapper.select(
                         Post::getPostId,
