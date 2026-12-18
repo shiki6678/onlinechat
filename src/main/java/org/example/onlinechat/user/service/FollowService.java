@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
 import org.example.onlinechat.common.LoginUser;
+import org.example.onlinechat.common.RedisCommonString;
 import org.example.onlinechat.common.exception.BusinessException;
 import org.example.onlinechat.common.exception.ErrorCode;
 import org.example.onlinechat.config.DefaultAvatarUtils;
@@ -53,7 +54,9 @@ public class FollowService {
         if (targetUser == null || (status == 1 && !Integer.valueOf(1).equals(targetUser.getStatus()))) {
             throw new BusinessException(ErrorCode.USER_NOT_FOUND);
         }
-        var keys = List.of("following:{" + userId + "}", "followers:{" + targetId + "}", "follow:ver:{" + userId + "}");
+        var keys = List.of(RedisCommonString.USER_FOLLOWING_KEY.taggedKey(userId),
+                RedisCommonString.USER_FOLLOWERS_KEY.taggedKey(targetId),
+                RedisCommonString.USER_FOLLOW_VERSION_KEY.taggedKey(userId));
         List<?> result = redis.execute(SCRIPT, keys, Integer.toString(userId), targetId.toString(), status.toString());
         if (result == null || result.size() != 2 || !(result.get(0) instanceof Long delta) ||
                 !(result.get(1) instanceof Long version) || version < 0 ||
@@ -93,8 +96,9 @@ public class FollowService {
                     user.getBio()));
     }
     private LambdaQueryWrapper<User> relationQuery(Integer userId, boolean mutual) {
-        var members = mutual ? redis.opsForSet().intersect("following:{" + userId + "}", "followers:{" + userId + "}") :
-                redis.opsForSet().members("following:{" + userId + "}");
+        var followingKey = RedisCommonString.USER_FOLLOWING_KEY.taggedKey(userId);
+        var members = mutual ? redis.opsForSet().intersect(followingKey, RedisCommonString.USER_FOLLOWERS_KEY.taggedKey(userId)) :
+                redis.opsForSet().members(followingKey);
         var ids = members == null ? List.<Integer>of() : members.stream()
                 .filter(id -> id.matches("[1-9]\\d{0,9}")).map(Long::parseLong)
                 .filter(id -> id <= Integer.MAX_VALUE && id.longValue() != userId.longValue()).map(Long::intValue).toList();

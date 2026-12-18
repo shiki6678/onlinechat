@@ -42,12 +42,11 @@ public class PostLikeService {
             throw new BusinessException(ErrorCode.POST_NOT_FOUND);
         }
 
-        String target = "{" + postId + "}";
         List<String> keys = List.of(
-                RedisCommonString.USER_LIKE_KEY.getKey() + target,
-                RedisCommonString.POST_LIKE_KEY.getKey() + target,
-                RedisCommonString.POST_LIKE_VERSION_KEY.getKey() + target,
-                RedisCommonString.USER_LIKED_POSTS_KEY.getKey() + "{" + userId + "}");
+                RedisCommonString.USER_LIKE_KEY.taggedKey(postId),
+                RedisCommonString.POST_LIKE_KEY.taggedKey(postId),
+                RedisCommonString.POST_LIKE_VERSION_KEY.taggedKey(postId),
+                RedisCommonString.USER_LIKED_POSTS_KEY.taggedKey(userId));
         List<?> result = stringRedisTemplate.execute(
                 POST_LIKE_SCRIPT, keys, userId.toString(), status.toString(), postId.toString());
         if (result == null || result.size() != 3 || !(result.get(0) instanceof Long delta)

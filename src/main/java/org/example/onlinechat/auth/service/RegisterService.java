@@ -20,6 +20,7 @@ import org.example.onlinechat.user.pojo.entity.User;
 import org.springframework.beans.BeanUtils;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.example.onlinechat.common.RedisCommonString;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.mail.MailException;
 import org.springframework.mail.javamail.MimeMessagePreparator;
@@ -51,7 +52,7 @@ public class RegisterService {
 
 
         String cachedCode = stringRedisTemplate.opsForValue()
-                .get("code:" + registerDto.getEmail());
+                .get(RedisCommonString.REGISTER_EMAIL_CODE_KEY.key(registerDto.getEmail()));
 
         if (cachedCode == null) {
             throw new BusinessException(ErrorCode.VERIFICATION_CODE_EXPIRED);
@@ -83,7 +84,7 @@ public class RegisterService {
 
 
 
-            stringRedisTemplate.delete("code:" + registerDto.getEmail());
+            stringRedisTemplate.delete(RedisCommonString.REGISTER_EMAIL_CODE_KEY.key(registerDto.getEmail()));
 
 
         return registerVo;
@@ -109,7 +110,7 @@ public class RegisterService {
         } catch (MailException exception) {
             throw new ExternalServiceException(ErrorCode.MAIL_SEND_FAILED);
         }
-        stringRedisTemplate.opsForValue().set("code:"+emailReqDto.getEmail(),code,5L,TimeUnit.MINUTES);
+        stringRedisTemplate.opsForValue().set(RedisCommonString.REGISTER_EMAIL_CODE_KEY.key(emailReqDto.getEmail()),code,5L,TimeUnit.MINUTES);
     }
 
 }

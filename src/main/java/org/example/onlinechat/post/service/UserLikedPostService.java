@@ -32,7 +32,7 @@ public class UserLikedPostService {
         if (viewer.userId() <= 0 || page == null || page <= 0) throw new BusinessException(ErrorCode.VALIDATION_FAILED);
         int userId = viewer.userId();
         var members = redis.opsForZSet().reverseRange(
-                RedisCommonString.USER_LIKED_POSTS_KEY.getKey() + "{" + userId + "}", 0, -1);
+                RedisCommonString.USER_LIKED_POSTS_KEY.taggedKey(userId), 0, -1);
         var ids = members == null ? java.util.List.<Integer>of() : members.stream()
                 .filter(id -> id.matches("[1-9]\\d{0,9}"))
                 .map(Long::parseLong).filter(id -> id <= Integer.MAX_VALUE).map(Long::intValue).toList();
