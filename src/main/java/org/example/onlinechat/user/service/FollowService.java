@@ -25,6 +25,7 @@ import java.util.List;
 @Service
 @RequiredArgsConstructor
 public class FollowService {
+    private enum RelationKind { FOLLOWING, FRIENDS, FOLLOWERS }
     private final StringRedisTemplate redis;
     private final FollowMapper follows;
     private final UserMapper users;
@@ -76,40 +77,47 @@ public class FollowService {
         return new FollowStateVo(following, followedBy, following && followedBy, true);
     }
     public IPage<FriendVo> friends(Integer page, LoginUser viewer) {
-        return list(page, viewer, true);
+        return list(page, viewer, RelationKind.FRIENDS);
     }
     public IPage<FriendVo> following(Integer page, LoginUser viewer) {
-        return list(page, viewer, false);
+        return list(page, viewer, RelationKind.FOLLOWING);
+    }
+    public IPage<FriendVo> followers(Integer page, LoginUser viewer) {
+        return list(page, viewer, RelationKind.FOLLOWERS);
     }
     public FollowCountsVo counts(Integer userId) {
-        return new FollowCountsVo(users.selectCount(relationQuery(userId, false)),
-                users.selectCount(relationQuery(userId, true)));
+        return new FollowCountsVo(users.selectCount(relationQuery(userId, RelationKind.FOLLOWING)),
+                users.selectCount(relationQuery(userId, RelationKind.FRIENDS)),
+                users.selectCount(relationQuery(userId, RelationKind.FOLLOWERS)));
     }
-    private IPage<FriendVo> list(Integer page, LoginUser viewer, boolean mutual) {
+    private IPage<FriendVo> list(Integer page, LoginUser viewer, RelationKind kind) {
         int userId = actor(viewer);
         if (page == null || page <= 0) throw new BusinessException(ErrorCode.VALIDATION_FAILED);
         target(userId);
-        return users.selectPage(new Page<User>(page, 20), relationQuery(userId, mutual)
+        return users.selectPage(new Page<User>(page, 20), relationQuery(userId, kind)
                 .select(User::getUserId, User::getUsername, User::getAvatar, User::getBio).orderByDesc(User::getUserId))
                 .convert(user -> new FriendVo(user.getUserId(), user.getUsername(),
                     user.getAvatar() == null || user.getAvatar().isBlank() ? DefaultAvatarUtils.USER_DEFAULT_AVATAR : user.getAvatar(),
                     user.getBio()));
     }
-    private LambdaQueryWrapper<User> relationQuery(Integer userId, boolean mutual) {
+    private LambdaQueryWrapper<User> relationQuery(Integer userId, RelationKind kind) {
         var followingKey = RedisCommonString.USER_FOLLOWING_KEY.taggedKey(userId);
-        var members = mutual ? redis.opsForSet().intersect(followingKey, RedisCommonString.USER_FOLLOWERS_KEY.taggedKey(userId)) :
-                redis.opsForSet().members(followingKey);
+        var followersKey = RedisCommonString.USER_FOLLOWERS_KEY.taggedKey(userId);
+        var members = kind == RelationKind.FRIENDS ? redis.opsForSet().intersect(followingKey, followersKey) :
+                redis.opsForSet().members(kind == RelationKind.FOLLOWERS ? followersKey : followingKey);
         var ids = members == null ? List.<Integer>of() : members.stream()
                 .filter(id -> id.matches("[1-9]\\d{0,9}")).map(Long::parseLong)
                 .filter(id -> id <= Integer.MAX_VALUE && id.longValue() != userId.longValue()).map(Long::intValue).toList();
         var query = new LambdaQueryWrapper<User>().eq(User::getStatus, 1);
         if (ids.isEmpty()) return query.eq(User::getUserId, -1);
         query.in(User::getUserId, ids);
-        if (mutual) query.apply("""
+        if (kind == RelationKind.FRIENDS) query.apply("""
                     (SELECT COUNT(*) FROM user_follow f WHERE f.status=1 AND
                     ((f.user_id={0} AND f.target_user_id=user.user_id) OR
                      (f.user_id=user.user_id AND f.target_user_id={0}))) = 2
                     """, userId);
+        else if (kind == RelationKind.FOLLOWERS)
+            query.apply("EXISTS (SELECT 1 FROM user_follow f WHERE f.user_id=user.user_id AND f.target_user_id={0} AND f.status=1)", userId);
         else query.apply("EXISTS (SELECT 1 FROM user_follow f WHERE f.user_id={0} AND f.target_user_id=user.user_id AND f.status=1)", userId);
         return query;
     }

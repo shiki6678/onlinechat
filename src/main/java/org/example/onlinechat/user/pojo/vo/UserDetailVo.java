@@ -10,7 +10,8 @@ public class UserDetailVo {
     private String bio;
     private Boolean canEdit;
     private PrivateInfo privateInfo;
-    /** 仅本人返回关注及互关好友计数。 */
+    /** 仅本人返回关注、互关好友及粉丝计数。 */
     private Long followingCount;
     private Long friendCount;
+    private Long followerCount;
 }

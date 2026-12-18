@@ -37,6 +37,7 @@ public class UserService {
         var counts = followService.counts(selectId);
         userDetailVo.setFollowingCount(counts.followingCount());
         userDetailVo.setFriendCount(counts.friendCount());
+        userDetailVo.setFollowerCount(counts.followerCount());
         PrivateInfo privateInfo=new PrivateInfo();
         BeanUtils.copyProperties(user,privateInfo);
         userDetailVo.setPrivateInfo(privateInfo);

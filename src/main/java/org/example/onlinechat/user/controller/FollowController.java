@@ -30,4 +30,8 @@ public class FollowController {
     public Result following(@RequestParam(defaultValue = "1") Integer page, @AuthenticationPrincipal LoginUser viewer) {
         return Result.success(service.following(page, viewer));
     }
+    @GetMapping("/followers")
+    public Result followers(@RequestParam(defaultValue = "1") Integer page, @AuthenticationPrincipal LoginUser viewer) {
+        return Result.success(service.followers(page, viewer));
+    }
 }
