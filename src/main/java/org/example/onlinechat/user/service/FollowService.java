@@ -1,0 +1,97 @@
+package org.example.onlinechat.user.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import lombok.RequiredArgsConstructor;
+import org.example.onlinechat.common.LoginUser;
+import org.example.onlinechat.common.exception.BusinessException;
+import org.example.onlinechat.common.exception.ErrorCode;
+import org.example.onlinechat.config.DefaultAvatarUtils;
+import org.example.onlinechat.user.mapper.FollowMapper;
+import org.example.onlinechat.user.mapper.UserMapper;
+import org.example.onlinechat.user.pojo.entity.User;
+import org.example.onlinechat.user.pojo.vo.FollowStateVo;
+import org.example.onlinechat.user.pojo.vo.FriendVo;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import java.util.List;
+
+@Service
+@RequiredArgsConstructor
+public class FollowService {
+    private final StringRedisTemplate redis;
+    private final FollowMapper follows;
+    private final UserMapper users;
+    private static final DefaultRedisScript<List> SCRIPT = new DefaultRedisScript<>();
+    static {
+        SCRIPT.setLocation(new ClassPathResource("followUser.lua"));
+        SCRIPT.setResultType(List.class);
+    }
+    private int actor(LoginUser viewer) {
+        if (viewer == null || viewer.userId() == null) throw new BusinessException(ErrorCode.AUTH_REQUIRED);
+        if (viewer.userId() <= 0) throw new BusinessException(ErrorCode.VALIDATION_FAILED);
+        return viewer.userId();
+    }
+    private User target(Integer id) {
+        if (id == null || id <= 0) throw new BusinessException(ErrorCode.VALIDATION_FAILED);
+        User user = users.selectById(id);
+        if (user == null || !Integer.valueOf(1).equals(user.getStatus())) throw new BusinessException(ErrorCode.USER_NOT_FOUND);
+        return user;
+    }
+    public void setFollow(Integer targetId, Integer status, LoginUser viewer) {
+        int userId = actor(viewer);
+        if (targetId == null || targetId <= 0 || targetId == userId || status == null || (status != 0 && status != 1)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED);
+        }
+        target(userId);
+        User targetUser = users.selectById(targetId);
+        if (targetUser == null || (status == 1 && !Integer.valueOf(1).equals(targetUser.getStatus()))) {
+            throw new BusinessException(ErrorCode.USER_NOT_FOUND);
+        }
+        var keys = List.of("following:{" + userId + "}", "followers:{" + targetId + "}", "follow:ver:{" + userId + "}");
+        List<?> result = redis.execute(SCRIPT, keys, Integer.toString(userId), targetId.toString(), status.toString());
+        if (result == null || result.size() != 2 || !(result.get(0) instanceof Long delta) ||
+                !(result.get(1) instanceof Long version) || version < 0 ||
+                (delta != 0 && delta != 2 * status - 1) || (delta != 0 && version == 0)) {
+            throw new BusinessException(ErrorCode.UPDATE_FAILED);
+        }
+        // 每次均为一条写入SQL；未关注记录也能保存更高版本，防止迟到的首次关注重新生效。
+        follows.upsert(userId, targetId, status, version);
+    }
+    @Transactional(readOnly = true)
+    public FollowStateVo state(Integer targetId, LoginUser viewer) {
+        target(targetId);
+        int userId = actor(viewer);
+        if (userId == targetId) return new FollowStateVo(false, false, false, false);
+        boolean following = follows.follows(userId, targetId);
+        boolean followedBy = follows.follows(targetId, userId);
+        return new FollowStateVo(following, followedBy, following && followedBy, true);
+    }
+    public IPage<FriendVo> friends(Integer page, LoginUser viewer) {
+        int userId = actor(viewer);
+        if (page == null || page <= 0) throw new BusinessException(ErrorCode.VALIDATION_FAILED);
+        target(userId);
+        var members = redis.opsForSet().intersect("following:{" + userId + "}", "followers:{" + userId + "}");
+        var ids = members == null ? List.<Integer>of() : members.stream()
+                .filter(id -> id.matches("[1-9]\\d{0,9}")).map(Long::parseLong)
+                .filter(id -> id <= Integer.MAX_VALUE && id != userId).map(Long::intValue).toList();
+        if (ids.isEmpty()) return new Page<FriendVo>(page, 20, 0);
+        var query = new LambdaQueryWrapper<User>()
+                .select(User::getUserId, User::getUsername, User::getAvatar, User::getBio)
+                .eq(User::getStatus, 1).in(User::getUserId, ids)
+                .apply("""
+                    (SELECT COUNT(*) FROM user_follow f WHERE f.status=1 AND
+                    ((f.user_id={0} AND f.target_user_id=user.user_id) OR
+                     (f.user_id=user.user_id AND f.target_user_id={0}))) = 2
+                    """, userId)
+                .orderByDesc(User::getUserId);
+        return users.selectPage(new Page<User>(page, 20), query).convert(user -> new FriendVo(
+                user.getUserId(), user.getUsername(),
+                user.getAvatar() == null || user.getAvatar().isBlank() ? DefaultAvatarUtils.USER_DEFAULT_AVATAR : user.getAvatar(),
+                user.getBio()));
+    }
+}
