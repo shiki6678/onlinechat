@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
+import org.example.onlinechat.common.LoginUser;
 import org.example.onlinechat.bar.mapper.BarMapper;
 import org.example.onlinechat.bar.pojo.entity.Bar;
 import org.example.onlinechat.common.exception.BusinessException;
@@ -29,11 +30,13 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class RecommendService {
+
     private final PostMapper postMapper;
     private final UserMapper userMapper;
     private final BarMapper barMapper;
     private final StringRedisTemplate stringRedisTemplate;
-    public IPage<GetRecommendVo> getRecommend(Integer page) {
+    private final PostListLikeService listLikes;
+    public IPage<GetRecommendVo> getRecommend(Integer page, LoginUser loginUser) {
 
 
 
@@ -80,12 +83,15 @@ public class RecommendService {
                         .in(Bar::getBarId, barIds))
                 .stream()
                 .collect(Collectors.toMap(Bar::getBarId, Function.identity()));
+        Set<Integer> likedIds = listLikes.likedIds(results.getRecords(), loginUser);
         return results.convert(
                 post -> {
                     GetRecommendVo vo=new GetRecommendVo();
                     BeanUtils.copyProperties(post,vo);
                     vo.setCount(post.getCount() == null ? 0L : post.getCount());
                     vo.setLikeCount(post.getLikeCount() == null ? 0L : post.getLikeCount());
+                    vo.setLiked(likedIds.contains(post.getPostId()));
+                    vo.setCanLike(listLikes.signedIn(loginUser));
                     User user = post.getAuthorId() == null
                             ? null : users.get(post.getAuthorId());
                     PostAuthorVo author = new PostAuthorVo();

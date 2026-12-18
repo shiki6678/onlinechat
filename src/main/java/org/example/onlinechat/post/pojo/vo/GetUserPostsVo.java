@@ -14,4 +14,6 @@ public class GetUserPostsVo {
     private Integer status;
     private Long count;
     private Long likeCount;
+    private Boolean liked;
+    private Boolean canLike;
 }

@@ -1,0 +1,63 @@
+package org.example.onlinechat.post.service;
+
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import org.example.onlinechat.bar.mapper.BarMapper;
+import org.example.onlinechat.bar.pojo.entity.Bar;
+import org.example.onlinechat.common.LoginUser;
+import org.example.onlinechat.post.mapper.PostLikeMapper;
+import org.example.onlinechat.post.mapper.PostMapper;
+import org.example.onlinechat.post.pojo.entity.Post;
+import org.example.onlinechat.post.pojo.entity.PostLike;
+import org.example.onlinechat.search.service.SearchService;
+import org.example.onlinechat.user.mapper.UserMapper;
+import org.example.onlinechat.user.pojo.entity.User;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.BeanWrapperImpl;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import java.util.List;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+class PostListFlagsTests {
+    @Test
+    void allFourListsReturnViewerFlagsAndHiddenOwnerCannotLike() {
+        var posts = mock(PostMapper.class);
+        var bars = mock(BarMapper.class);
+        var users = mock(UserMapper.class);
+        var likes = mock(PostLikeMapper.class);
+        var helper = new PostListLikeService(likes);
+        var user = new User(); user.setStatus(1);
+        when(users.selectById(3)).thenReturn(user);
+        when(bars.selectById(7)).thenReturn(new Bar());
+        when(users.selectList(any())).thenReturn(List.of());
+        when(bars.selectList(any())).thenReturn(List.of());
+        var post = new Post(); post.setPostId(12); post.setAuthorId(3); post.setBarId(7); post.setStatus(1);
+        when(posts.selectPage(any(), any())).thenAnswer(call -> {
+            Page<Post> page = call.getArgument(0); page.setRecords(List.of(post)); return page;
+        });
+        var liked = new PostLike(); liked.setPostId(12);
+        when(likes.selectList(any())).thenReturn(List.of(liked));
+        var bar = new BarPostService(bars, posts, users, helper);
+        var profile = new UserPostService(users, posts, bars, helper);
+        var recommend = new RecommendService(posts, users, bars, mock(StringRedisTemplate.class), helper);
+        var search = new SearchService(posts, users, bars, helper);
+        var viewer = new LoginUser(3);
+        for (Object vo : List.of(
+                bar.getBarPosts(7, 1, viewer).getRecords().getFirst(),
+                profile.getUserPosts(3, 1, viewer).getRecords().getFirst(),
+                recommend.getRecommend(1, viewer).getRecords().getFirst(),
+                search.getPostSearch("test", 1, viewer).getRecords().getFirst())) {
+            var bean = new BeanWrapperImpl(vo);
+            assertEquals(true, bean.getPropertyValue("liked"));
+            assertEquals(true, bean.getPropertyValue("canLike"));
+        }
+        verify(likes, times(4)).selectList(any());
+        clearInvocations(likes);
+        var guest = recommend.getRecommend(1, null).getRecords().getFirst();
+        assertFalse(guest.getLiked()); assertFalse(guest.getCanLike());
+        verifyNoInteractions(likes);
+        post.setStatus(2);
+        var hidden = profile.getUserPosts(3, 1, viewer).getRecords().getFirst();
+        assertTrue(hidden.getLiked()); assertFalse(hidden.getCanLike());
+    }
+}

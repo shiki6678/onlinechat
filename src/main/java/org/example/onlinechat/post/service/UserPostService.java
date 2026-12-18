@@ -25,9 +25,11 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class UserPostService {
+
     private final UserMapper userMapper;
     private final PostMapper postMapper;
     private final BarMapper barMapper;
+    private final PostListLikeService listLikes;
 
     public IPage<GetUserPostsVo> getUserPosts(Integer userId, Integer page, LoginUser loginUser) {
         if (userId == null || userId <= 0) {
@@ -66,6 +68,7 @@ public class UserPostService {
                     .stream()
                     .collect(Collectors.toMap(Bar::getBarId, Function.identity()));
 
+        Set<Integer> likedIds = listLikes.likedIds(result.getRecords(), loginUser);
         return result.convert(post -> {
             GetUserPostsVo vo = new GetUserPostsVo();
             vo.setPostId(post.getPostId());
@@ -75,6 +78,8 @@ public class UserPostService {
             vo.setStatus(post.getStatus());
             vo.setCount(post.getCount() == null ? 0L : post.getCount());
             vo.setLikeCount(post.getLikeCount() == null ? 0L : post.getLikeCount());
+                    vo.setLiked(likedIds.contains(post.getPostId()));
+                    vo.setCanLike(listLikes.signedIn(loginUser) && Integer.valueOf(1).equals(post.getStatus()));
             Bar bar = post.getBarId() == null ? null : bars.get(post.getBarId());
             vo.setBarName(bar == null ? "未知吧" : bar.getBarName());
             return vo;

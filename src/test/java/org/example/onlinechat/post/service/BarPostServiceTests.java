@@ -36,7 +36,7 @@ class BarPostServiceTests {
     private final PostMapper postMapper = mock(PostMapper.class);
     private final UserMapper userMapper = mock(UserMapper.class);
     private final BarPostService service = new BarPostService(
-            barMapper, postMapper, userMapper);
+            barMapper, postMapper, userMapper, new PostListLikeService(mock(org.example.onlinechat.post.mapper.PostLikeMapper.class)));
 
     @Test
     void batchesAuthorsAndPreservesPostOrderAndPagination() {
@@ -44,7 +44,7 @@ class BarPostServiceTests {
         when(userMapper.selectList(any(Wrapper.class))).thenReturn(List.of(
                 user(4, "作者乙"), user(3, "作者甲")));
 
-        IPage<GetBarPostsVo> result = service.getBarPosts(1, 2);
+        IPage<GetBarPostsVo> result = service.getBarPosts(1, 2, null);
 
         assertEquals(2, result.getCurrent());
         assertEquals(20, result.getSize());
@@ -68,7 +68,7 @@ class BarPostServiceTests {
         stubPage(1, 1, List.of(post(12, 3)));
         when(userMapper.selectList(any(Wrapper.class))).thenReturn(List.of());
 
-        GetBarPostsVo result = service.getBarPosts(1, 1).getRecords().getFirst();
+        GetBarPostsVo result = service.getBarPosts(1, 1, null).getRecords().getFirst();
 
         assertEquals(12, result.getPostId());
         assertEquals(3, result.getAuthorId());
@@ -82,7 +82,7 @@ class BarPostServiceTests {
     void emptyPageDoesNotQueryUsers() {
         stubPage(1, 0, List.of());
 
-        IPage<GetBarPostsVo> result = service.getBarPosts(1, 1);
+        IPage<GetBarPostsVo> result = service.getBarPosts(1, 1, null);
 
         assertTrue(result.getRecords().isEmpty());
         assertEquals(0, result.getTotal());
@@ -95,7 +95,7 @@ class BarPostServiceTests {
         Post post = post(12, 3); post.setCount(4294967295L);
         stubPage(1, 1, List.of(post));
         when(userMapper.selectList(any(Wrapper.class))).thenReturn(List.of());
-        assertEquals(4294967295L, service.getBarPosts(1, 1).getRecords().getFirst().getCount());
+        assertEquals(4294967295L, service.getBarPosts(1, 1, null).getRecords().getFirst().getCount());
     }
 
     private void stubPage(int current, long total, List<Post> posts) {

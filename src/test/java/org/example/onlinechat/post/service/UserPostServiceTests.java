@@ -44,7 +44,7 @@ class UserPostServiceTests {
     private final UserMapper userMapper = mock(UserMapper.class);
     private final PostMapper postMapper = mock(PostMapper.class);
     private final BarMapper barMapper = mock(BarMapper.class);
-    private final UserPostService service = new UserPostService(userMapper, postMapper, barMapper);
+    private final UserPostService service = new UserPostService(userMapper, postMapper, barMapper, new PostListLikeService(mock(org.example.onlinechat.post.mapper.PostLikeMapper.class)));
 
     @Test
     void paginatesOnlyNormalPostsAndBatchesBarNames() {

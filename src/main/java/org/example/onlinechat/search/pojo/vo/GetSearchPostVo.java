@@ -14,6 +14,8 @@ public class GetSearchPostVo {
     private String title;
     private Long count;
     private Long likeCount;
+    private Boolean liked;
+    private Boolean canLike;
     private LocalDateTime createTime;
     private PostAuthorVo author;
     private BarInfoVo barInfo;

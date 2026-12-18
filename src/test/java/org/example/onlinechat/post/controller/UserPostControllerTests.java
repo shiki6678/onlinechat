@@ -71,6 +71,7 @@ class UserPostControllerTests {
         assistant.setCurrentNamespace("userPostHttpTest");
         TableInfoHelper.initTableInfo(assistant, Post.class);
         TableInfoHelper.initTableInfo(assistant, Bar.class);
+        TableInfoHelper.initTableInfo(assistant, org.example.onlinechat.post.pojo.entity.PostLike.class);
         context = new AnnotationConfigWebApplicationContext();
         context.setServletContext(new MockServletContext());
         context.register(TestConfig.class);
@@ -111,7 +112,7 @@ class UserPostControllerTests {
                 .andExpect(jsonPath("$.data.pages").value(2))
                 .andExpect(jsonPath("$.data.records", hasSize(20)))
                 .andExpect(jsonPath("$.data.records[0].postId").value(21))
-                .andExpect(jsonPath("$.data.records[0]", aMapWithSize(8)))
+                .andExpect(jsonPath("$.data.records[0]", aMapWithSize(10)))
                 .andExpect(jsonPath("$.data.records[0].likeCount").value(0))
                 .andExpect(jsonPath("$.data.records[0].count").value(21))
                 .andExpect(jsonPath("$.data.records[0].barName").value("测试吧"))
@@ -272,7 +273,7 @@ class UserPostControllerTests {
     static class TestConfig {
         @Bean ObjectMapper objectMapper() { return new ObjectMapper(); }
         @Bean UserPostService service(UserMapper users, PostMapper posts, BarMapper bars) {
-            return new UserPostService(users, posts, bars);
+            return new UserPostService(users, posts, bars, new org.example.onlinechat.post.service.PostListLikeService(mapper(org.example.onlinechat.post.mapper.PostLikeMapper.class, (proxy, method, args) -> List.of())));
         }
         @Bean UserMapper users() {
             return mapper(UserMapper.class, (proxy, method, args) -> {

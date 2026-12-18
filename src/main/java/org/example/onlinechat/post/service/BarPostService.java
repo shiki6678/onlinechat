@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
+import org.example.onlinechat.common.LoginUser;
 import org.example.onlinechat.bar.mapper.BarMapper;
 import org.example.onlinechat.common.exception.BusinessException;
 import org.example.onlinechat.common.exception.ErrorCode;
@@ -26,10 +27,12 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class BarPostService {
+
     private final BarMapper barMapper;
     private final PostMapper postMapper;
     private final UserMapper userMapper;
-    public IPage<GetBarPostsVo> getBarPosts(Integer barId, Integer page)
+    private final PostListLikeService listLikes;
+    public IPage<GetBarPostsVo> getBarPosts(Integer barId, Integer page, LoginUser loginUser)
     {
          /*
           *配置分页查询，先配置MyBaits_plus配置项,位置config/MybatisPlusConfig
@@ -86,12 +89,15 @@ public class BarPostService {
         /*
         * 流式处理数据，返回集合
         * */
+        Set<Integer> likedIds = listLikes.likedIds(result.getRecords(), loginUser);
         return result.convert(
                 post->{
                     GetBarPostsVo vo = new GetBarPostsVo();
                     BeanUtils.copyProperties(post, vo);
                     vo.setCount(post.getCount() == null ? 0L : post.getCount());
                     vo.setLikeCount(post.getLikeCount() == null ? 0L : post.getLikeCount());
+                    vo.setLiked(likedIds.contains(post.getPostId()));
+                    vo.setCanLike(listLikes.signedIn(loginUser));
                     User user = post.getAuthorId() == null
                             ? null : authors.get(post.getAuthorId());
                     PostAuthorVo author = new PostAuthorVo();

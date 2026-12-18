@@ -46,6 +46,7 @@ class SearchControllerTests {
     @Import({SecurityConfig.class, SearchController.class, SearchService.class, GlobalExceptionHandle.class})
     static class Config {
         @Bean ObjectMapper objectMapper() { return new ObjectMapper(); }
+        @Bean org.example.onlinechat.post.service.PostListLikeService listLikes() { return new org.example.onlinechat.post.service.PostListLikeService(mock(org.example.onlinechat.post.mapper.PostLikeMapper.class)); }
         @Bean PostMapper postMapper() { return mock(PostMapper.class); }
         @Bean UserMapper userMapper() { return mock(UserMapper.class); }
         @Bean BarMapper barMapper() { return mock(BarMapper.class); }

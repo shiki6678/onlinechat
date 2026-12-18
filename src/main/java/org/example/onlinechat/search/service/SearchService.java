@@ -4,6 +4,8 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
+import org.example.onlinechat.post.service.PostListLikeService;
+import org.example.onlinechat.common.LoginUser;
 import org.example.onlinechat.bar.mapper.BarMapper;
 import org.example.onlinechat.bar.pojo.entity.Bar;
 import org.example.onlinechat.common.exception.BusinessException;
@@ -30,9 +32,11 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class SearchService {
+
     private final PostMapper postMapper;
     private final UserMapper userMapper;
     private final BarMapper barMapper;
+    private final PostListLikeService listLikes;
 
     private String buildSearchPattern(String keyword, Integer page) {
         if (page == null || page <= 0 || keyword == null || keyword.isBlank()) {
@@ -81,7 +85,7 @@ public class SearchService {
         });
     }
 
-    public IPage<GetSearchPostVo> getPostSearch(String keyword, Integer page) {
+    public IPage<GetSearchPostVo> getPostSearch(String keyword, Integer page, LoginUser loginUser) {
         String pattern = buildSearchPattern(keyword, page);
         LambdaQueryWrapper<Post> wrapper = new LambdaQueryWrapper<>();
         wrapper.select(
@@ -123,12 +127,15 @@ public class SearchService {
                 .stream()
                 .collect(Collectors.toMap(Bar::getBarId, Function.identity()));
 
+        Set<Integer> likedIds = listLikes.likedIds(results.getRecords(), loginUser);
         return results.convert(
                 post -> {
                     GetSearchPostVo vo = new GetSearchPostVo();
                     BeanUtils.copyProperties(post, vo);
                     vo.setCount(post.getCount() == null ? 0L : post.getCount());
                     vo.setLikeCount(post.getLikeCount() == null ? 0L : post.getLikeCount());
+                    vo.setLiked(likedIds.contains(post.getPostId()));
+                    vo.setCanLike(listLikes.signedIn(loginUser));
                     User user = post.getAuthorId() == null
                             ? null : users.get(post.getAuthorId());
                     PostAuthorVo author = new PostAuthorVo();
