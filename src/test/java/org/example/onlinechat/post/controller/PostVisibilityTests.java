@@ -158,6 +158,7 @@ class PostVisibilityTests {
                 .andExpect(header().string("Cache-Control", containsString("no-store")))
                 .andExpect(jsonPath("$.data.status").value(1))
                 .andExpect(jsonPath("$.data.canHide").value(viewerId == 3))
+                .andExpect(jsonPath("$.data.canEdit").value(viewerId == 3))
                 .andExpect(jsonPath("$.data.canRestore").value(false))
                 .andExpect(jsonPath("$.data.canDelete").value(viewerId == 3));
     }
@@ -175,10 +176,31 @@ class PostVisibilityTests {
     }
 
     @Test
+    void editPermissionUsesSessionRatherThanQueryParameters() throws Exception {
+        mvc.perform(get("/post/12").param("userId", "3").param("authorId", "3"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.canEdit").value(false));
+        mvc.perform(get("/post/12").session(session(9)).param("userId", "3"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.canEdit").value(false));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2})
+    void editableDetailAndEditEndpointAgree(int postStatus) throws Exception {
+        POSTS.get(12).setStatus(postStatus);
+        mvc.perform(get("/post/12").session(session(3)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.canEdit").value(true));
+        mvc.perform(patch("/post/12/content").session(session(3)).with(csrf())
+                .contentType("application/json").content("{\"title\":\"标题\",\"content\":\"正文\"}"))
+                .andExpect(status().isOk());
+        assertEquals(postStatus, POSTS.get(12).getStatus());
+    }
+
+    @Test
     void hiddenAuthorSeesExistingLikeButCannotToggle() throws Exception {
         POSTS.get(12).setStatus(2);
         mvc.perform(get("/post/12").session(session(3))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.likeCount").value(2))
+                .andExpect(jsonPath("$.data.canEdit").value(true))
                 .andExpect(jsonPath("$.data.liked").value(true))
                 .andExpect(jsonPath("$.data.canLike").value(false));
     }

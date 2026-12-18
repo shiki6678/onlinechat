@@ -21,4 +21,6 @@ public class GetPostDetailVo {
     private Boolean canHide;
     private Boolean canRestore;
     private Boolean canDelete;
+    /** 当前会话是否为可编辑帖子的作者。 */
+    private Boolean canEdit;
 }

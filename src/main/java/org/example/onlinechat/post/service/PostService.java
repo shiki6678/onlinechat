@@ -127,6 +127,8 @@ public class PostService {
         getPostDetail.setCanRestore(isSelf && Integer.valueOf(2).equals(post.getStatus())
                 && user != null && Integer.valueOf(1).equals(user.getStatus()));
         getPostDetail.setCanDelete(isSelf && user != null && Integer.valueOf(1).equals(user.getStatus()));
+        // 已通过可见性校验，此处仅可能是公开帖或作者自己的隐藏帖。
+        getPostDetail.setCanEdit(isSelf);
         getPostDetail.setAuthor(author);
         return getPostDetail;
     }
