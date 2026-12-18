@@ -77,16 +77,22 @@ class FollowIntegrationTests {
         service.setFollow(4, 1, A); service.setFollow(4, 1, A);
         assertTrue(service.state(4, A).following());
         assertFalse(service.state(4, A).mutual());
+        assertEquals(1, service.counts(3).followingCount());
+        assertEquals(0, service.counts(3).friendCount());
+        assertEquals(1, service.following(1, A).getTotal());
         assertEquals("1", redis.opsForHash().get("follow:ver:{3}", "4"));
         assertTrue(redis.opsForSet().isMember("followers:{4}", "3"));
         service.setFollow(3, 1, B);
         assertTrue(service.state(4, A).mutual());
+        assertEquals(1, service.counts(3).friendCount());
         var friends = service.friends(1, A);
         assertEquals(1, friends.getTotal());
         assertEquals(4, friends.getRecords().getFirst().userId());
         service.setFollow(4, 0, A); service.setFollow(4, 0, A);
         assertFalse(service.state(4, A).following());
         assertEquals(0, service.friends(1, A).getTotal());
+        assertEquals(0, service.counts(3).followingCount());
+        assertEquals(0, service.counts(3).friendCount());
         assertFalse(redis.opsForSet().isMember("followers:{4}", "3"));
         assertEquals("2", redis.opsForHash().get("follow:ver:{3}", "4"));
         service.setFollow(4, 1, A);
@@ -116,8 +122,12 @@ class FollowIntegrationTests {
         service.setFollow(4, 1, A); service.setFollow(3, 1, B);
         db.update("UPDATE user_follow SET status=0 WHERE user_id=4");
         assertEquals(0, service.friends(1, A).getTotal());
+        assertEquals(1, service.counts(3).followingCount());
+        assertEquals(0, service.counts(3).friendCount());
         db.update("UPDATE user_follow SET status=1"); db.update("UPDATE user SET status=0 WHERE user_id=4");
         assertEquals(0, service.friends(1, A).getTotal());
+        assertEquals(0, service.following(1, A).getTotal());
+        assertEquals(0, service.counts(3).followingCount());
         service.setFollow(4, 0, A);
         assertFalse(mapper.follows(3, 4));
     }
@@ -128,6 +138,8 @@ class FollowIntegrationTests {
         assertThrows(BusinessException.class, () -> service.setFollow(999, 1, A));
         assertThrows(BusinessException.class, () -> service.setFollow(999, 0, A));
         assertThrows(BusinessException.class, () -> service.friends(0, A));
+        assertThrows(BusinessException.class, () -> service.following(0, A));
+        assertThrows(BusinessException.class, () -> service.following(1, null));
         assertEquals(0L, redis.countExistingKeys(KEYS));
         assertFalse(service.state(3, A).canFollow());
     }
@@ -141,6 +153,10 @@ class FollowIntegrationTests {
         assertEquals(22, service.friends(1, A).getTotal());
         assertEquals(20, service.friends(1, A).getRecords().size());
         assertEquals(2, service.friends(2, A).getRecords().size());
+        assertEquals(22, service.counts(3).followingCount());
+        assertEquals(22, service.counts(3).friendCount());
+        assertEquals(20, service.following(1, A).getRecords().size());
+        assertEquals(2, service.following(2, A).getRecords().size());
         assertEquals(0, service.friends(3, A).getRecords().size());
     }
 }

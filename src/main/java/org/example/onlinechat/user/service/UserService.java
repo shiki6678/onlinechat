@@ -15,9 +15,10 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class UserService {
     private final UserMapper userMapper;
+    private final FollowService followService;
     public UserDetailVo getUserDetail(LoginUser loginUser,Integer selectId) {
         Integer userId = loginUser == null ? null : loginUser.userId();
-        if(selectId<=0){
+        if(selectId == null || selectId<=0){
             throw new BusinessException(ErrorCode.VALIDATION_FAILED);
         }
         User user=userMapper.selectById(selectId);
@@ -33,6 +34,9 @@ public class UserService {
             return userDetailVo;
         }
         userDetailVo.setCanEdit(true);
+        var counts = followService.counts(selectId);
+        userDetailVo.setFollowingCount(counts.followingCount());
+        userDetailVo.setFriendCount(counts.friendCount());
         PrivateInfo privateInfo=new PrivateInfo();
         BeanUtils.copyProperties(user,privateInfo);
         userDetailVo.setPrivateInfo(privateInfo);

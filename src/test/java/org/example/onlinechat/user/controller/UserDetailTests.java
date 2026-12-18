@@ -77,7 +77,9 @@ class UserDetailTests {
         mvc.perform(get("/user/3"))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", containsString("no-store")))
-                .andExpect(jsonPath("$.data", aMapWithSize(6)))
+                .andExpect(jsonPath("$.data", aMapWithSize(8)))
+                .andExpect(jsonPath("$.data.followingCount").value(nullValue()))
+                .andExpect(jsonPath("$.data.friendCount").value(nullValue()))
                 .andExpect(jsonPath("$.data.canEdit").value(false))
                 .andExpect(jsonPath("$.data.privateInfo").value(nullValue()))
                 .andExpect(jsonPath("$.data.email").doesNotExist())
@@ -91,6 +93,8 @@ class UserDetailTests {
         mvc.perform(get("/user/3").session(session(3)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.canEdit").value(true))
+                .andExpect(jsonPath("$.data.followingCount").value(6))
+                .andExpect(jsonPath("$.data.friendCount").value(2))
                 .andExpect(jsonPath("$.data.privateInfo", aMapWithSize(3)))
                 .andExpect(jsonPath("$.data.privateInfo.email").value("user3@example.com"))
                 .andExpect(jsonPath("$.data.privateInfo.age").value(20))
@@ -106,6 +110,8 @@ class UserDetailTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.userId").value(3))
                 .andExpect(jsonPath("$.data.canEdit").value(false))
+                .andExpect(jsonPath("$.data.followingCount").value(nullValue()))
+                .andExpect(jsonPath("$.data.friendCount").value(nullValue()))
                 .andExpect(jsonPath("$.data.privateInfo").value(nullValue()));
     }
 
@@ -214,7 +220,12 @@ class UserDetailTests {
     @Import({SecurityConfig.class, UserController.class, GlobalExceptionHandle.class})
     static class TestConfig {
         @Bean ObjectMapper objectMapper() { return new ObjectMapper(); }
-        @Bean UserService userService(UserMapper mapper) { return new UserService(mapper); }
+        @Bean UserService userService(UserMapper mapper) {
+            var follows = org.mockito.Mockito.mock(org.example.onlinechat.user.service.FollowService.class);
+            org.mockito.Mockito.when(follows.counts(org.mockito.ArgumentMatchers.anyInt()))
+                    .thenReturn(new org.example.onlinechat.user.pojo.vo.FollowCountsVo(6, 2));
+            return new UserService(mapper, follows);
+        }
         // Construct the update service directly: avatar is absent, so no OSS client is needed.
         @Bean ProfileController profileController(UserMapper mapper) {
             return new ProfileController(new ProfileService(mapper));

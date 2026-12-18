@@ -55,6 +55,7 @@ class FollowControllerTests {
     }
     @Test void endpointsRequireLoginAndWritesRequireCsrf() throws Exception {
         mvc.perform(get("/user/friends")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/user/following")).andExpect(status().isUnauthorized());
         mvc.perform(get("/user/4/follow")).andExpect(status().isUnauthorized());
         mvc.perform(put("/user/4/follow").param("status", "1").with(csrf())).andExpect(status().isUnauthorized());
         mvc.perform(put("/user/4/follow").param("status", "1").session(session())).andExpect(status().isForbidden());
@@ -73,5 +74,9 @@ class FollowControllerTests {
                 .andExpect(jsonPath("$.data.mutual").value(true));
         mvc.perform(get("/user/friends").session(session()).param("userId", "9")).andExpect(status().isOk());
         verify(service).friends(1, new LoginUser(3));
+        mvc.perform(get("/user/following").session(session()).param("page", "2").param("userId", "9"))
+                .andExpect(status().isOk());
+        verify(service).following(2, new LoginUser(3));
+        mvc.perform(get("/user/following").session(session()).param("page", "bad")).andExpect(status().isBadRequest());
     }
 }

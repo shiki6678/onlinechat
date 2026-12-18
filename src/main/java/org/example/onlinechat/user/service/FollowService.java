@@ -13,6 +13,7 @@ import org.example.onlinechat.user.mapper.UserMapper;
 import org.example.onlinechat.user.pojo.entity.User;
 import org.example.onlinechat.user.pojo.vo.FollowStateVo;
 import org.example.onlinechat.user.pojo.vo.FriendVo;
+import org.example.onlinechat.user.pojo.vo.FollowCountsVo;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
@@ -72,26 +73,40 @@ public class FollowService {
         return new FollowStateVo(following, followedBy, following && followedBy, true);
     }
     public IPage<FriendVo> friends(Integer page, LoginUser viewer) {
+        return list(page, viewer, true);
+    }
+    public IPage<FriendVo> following(Integer page, LoginUser viewer) {
+        return list(page, viewer, false);
+    }
+    public FollowCountsVo counts(Integer userId) {
+        return new FollowCountsVo(users.selectCount(relationQuery(userId, false)),
+                users.selectCount(relationQuery(userId, true)));
+    }
+    private IPage<FriendVo> list(Integer page, LoginUser viewer, boolean mutual) {
         int userId = actor(viewer);
         if (page == null || page <= 0) throw new BusinessException(ErrorCode.VALIDATION_FAILED);
         target(userId);
-        var members = redis.opsForSet().intersect("following:{" + userId + "}", "followers:{" + userId + "}");
+        return users.selectPage(new Page<User>(page, 20), relationQuery(userId, mutual)
+                .select(User::getUserId, User::getUsername, User::getAvatar, User::getBio).orderByDesc(User::getUserId))
+                .convert(user -> new FriendVo(user.getUserId(), user.getUsername(),
+                    user.getAvatar() == null || user.getAvatar().isBlank() ? DefaultAvatarUtils.USER_DEFAULT_AVATAR : user.getAvatar(),
+                    user.getBio()));
+    }
+    private LambdaQueryWrapper<User> relationQuery(Integer userId, boolean mutual) {
+        var members = mutual ? redis.opsForSet().intersect("following:{" + userId + "}", "followers:{" + userId + "}") :
+                redis.opsForSet().members("following:{" + userId + "}");
         var ids = members == null ? List.<Integer>of() : members.stream()
                 .filter(id -> id.matches("[1-9]\\d{0,9}")).map(Long::parseLong)
-                .filter(id -> id <= Integer.MAX_VALUE && id != userId).map(Long::intValue).toList();
-        if (ids.isEmpty()) return new Page<FriendVo>(page, 20, 0);
-        var query = new LambdaQueryWrapper<User>()
-                .select(User::getUserId, User::getUsername, User::getAvatar, User::getBio)
-                .eq(User::getStatus, 1).in(User::getUserId, ids)
-                .apply("""
+                .filter(id -> id <= Integer.MAX_VALUE && id.longValue() != userId.longValue()).map(Long::intValue).toList();
+        var query = new LambdaQueryWrapper<User>().eq(User::getStatus, 1);
+        if (ids.isEmpty()) return query.eq(User::getUserId, -1);
+        query.in(User::getUserId, ids);
+        if (mutual) query.apply("""
                     (SELECT COUNT(*) FROM user_follow f WHERE f.status=1 AND
                     ((f.user_id={0} AND f.target_user_id=user.user_id) OR
                      (f.user_id=user.user_id AND f.target_user_id={0}))) = 2
-                    """, userId)
-                .orderByDesc(User::getUserId);
-        return users.selectPage(new Page<User>(page, 20), query).convert(user -> new FriendVo(
-                user.getUserId(), user.getUsername(),
-                user.getAvatar() == null || user.getAvatar().isBlank() ? DefaultAvatarUtils.USER_DEFAULT_AVATAR : user.getAvatar(),
-                user.getBio()));
+                    """, userId);
+        else query.apply("EXISTS (SELECT 1 FROM user_follow f WHERE f.user_id={0} AND f.target_user_id=user.user_id AND f.status=1)", userId);
+        return query;
     }
 }
