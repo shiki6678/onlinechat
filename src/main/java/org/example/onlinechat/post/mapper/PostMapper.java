@@ -9,6 +9,13 @@ import org.example.onlinechat.post.pojo.entity.Post;
 
 @Mapper
 public interface PostMapper extends BaseMapper<Post> {
+    @Update("""
+            UPDATE post SET title = #{title}, content = #{content}
+            WHERE post_id = #{postId} AND author_id = #{userId} AND status IN (1, 2)
+            """)
+    int editContent(@Param("postId") Integer postId, @Param("userId") Integer userId,
+                    @Param("title") String title, @Param("content") String content);
+
     @Select("SELECT status FROM post WHERE post_id = #{postId}")
     Integer findStatus(@Param("postId") Integer postId);
 

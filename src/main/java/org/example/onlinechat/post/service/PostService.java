@@ -17,6 +17,7 @@ import org.example.onlinechat.post.mapper.CommentMapper;
 import org.example.onlinechat.post.mapper.PostLikeMapper;
 import org.example.onlinechat.post.mapper.PostMapper;
 import org.example.onlinechat.post.pojo.dto.CreatePostDto;
+import org.example.onlinechat.post.pojo.dto.EditPostDto;
 import org.example.onlinechat.post.pojo.entity.Comment;
 import org.example.onlinechat.post.pojo.entity.Post;
 import org.example.onlinechat.post.pojo.vo.CreatePostVo;
@@ -37,6 +38,30 @@ public class PostService {
     private final UserMapper userMapper;
     private final CommentMapper commentMapper;
     private final PostLikeMapper postLikeMapper;
+
+    public void editPost(Integer postId, EditPostDto dto, LoginUser loginUser) {
+        Integer userId = loginUser == null ? null : loginUser.userId();
+        if (userId == null) throw new BusinessException(ErrorCode.AUTH_REQUIRED);
+        if (userId <= 0 || postId == null || postId <= 0 || dto == null ||
+                dto.getTitle() == null || dto.getTitle().isBlank() || dto.getTitle().length() > 30 ||
+                dto.getContent() == null || dto.getContent().isBlank() || dto.getContent().length() > 1000) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED);
+        }
+        Post post = postMapper.selectById(postId);
+        if (post == null || (!Integer.valueOf(1).equals(post.getStatus()) &&
+                !Integer.valueOf(2).equals(post.getStatus()))) {
+            throw new BusinessException(ErrorCode.POST_NOT_FOUND);
+        }
+        if (!userId.equals(post.getAuthorId())) {
+            if (Integer.valueOf(2).equals(post.getStatus())) {
+                throw new BusinessException(ErrorCode.POST_NOT_FOUND);
+            }
+            throw new BusinessException(ErrorCode.NO_PERMISSION);
+        }
+        if (postMapper.editContent(postId, userId, dto.getTitle(), dto.getContent()) != 1) {
+            throw new BusinessException(ErrorCode.POST_STATE_CONFLICT);
+        }
+    }
 
     public CreatePostVo createPost(CreatePostDto createPostDto,Integer userid) {
         Post post=new Post();

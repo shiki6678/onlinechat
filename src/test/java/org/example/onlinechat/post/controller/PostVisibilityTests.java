@@ -89,6 +89,67 @@ class PostVisibilityTests {
     static void close() { if (context != null) context.close(); SecurityContextHolder.clearContext(); }
 
     @ParameterizedTest
+    @ValueSource(ints = {1, 2})
+    void authorCanEditPublicAndHiddenContent(int postStatus) throws Exception {
+        POSTS.get(12).setStatus(postStatus);
+        mvc.perform(patch("/post/12/content").session(session(3)).with(csrf())
+                .contentType("application/json").content("""
+                        {"title":"新标题","content":"新正文","authorId":9,"status":0,"barId":99}
+                        """))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(1));
+        assertEquals("新标题", POSTS.get(12).getTitle());
+        assertEquals("新正文", POSTS.get(12).getContent());
+        assertEquals(postStatus, POSTS.get(12).getStatus());
+        assertEquals(3, POSTS.get(12).getAuthorId());
+        assertEquals(7, POSTS.get(12).getBarId());
+        assertEquals("正文13", POSTS.get(13).getContent());
+    }
+
+    @Test
+    void editRequiresLoginCsrfOwnershipAndVisibleState() throws Exception {
+        var body = "{\"title\":\"新标题\",\"content\":\"新正文\"}";
+        mvc.perform(patch("/post/12/content").with(csrf()).contentType("application/json").content(body))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(patch("/post/12/content").session(session(3)).contentType("application/json").content(body))
+                .andExpect(status().isForbidden());
+        mvc.perform(patch("/post/12/content").session(session(9)).with(csrf()).contentType("application/json").content(body))
+                .andExpect(status().isForbidden());
+        for (int value : new int[]{0, 2, 3}) {
+            POSTS.get(12).setStatus(value);
+            mvc.perform(patch("/post/12/content").session(session(9)).with(csrf()).contentType("application/json").content(body))
+                    .andExpect(status().isNotFound());
+        }
+        POSTS.get(12).setStatus(0);
+        mvc.perform(patch("/post/12/content").session(session(3)).with(csrf()).contentType("application/json").content(body))
+                .andExpect(status().isNotFound());
+        assertEquals("正文12", POSTS.get(12).getContent());
+    }
+
+    @Test
+    void editRejectsInvalidBodiesAndIdentifiers() throws Exception {
+        for (String body : List.of("{}", "{\"title\":\" \",\"content\":\"正文\"}",
+                "{\"title\":\"标题\",\"content\":\"\"}",
+                "{\"title\":\"" + "字".repeat(31) + "\",\"content\":\"正文\"}",
+                "{\"title\":\"标题\",\"content\":\"" + "字".repeat(1001) + "\"}", "{")) {
+            mvc.perform(patch("/post/12/content").session(session(3)).with(csrf()).contentType("application/json").content(body))
+                    .andExpect(status().isBadRequest());
+        }
+        mvc.perform(patch("/post/0/content").session(session(3)).with(csrf()).contentType("application/json")
+                .content("{\"title\":\"标题\",\"content\":\"正文\"}")).andExpect(status().isBadRequest());
+        mvc.perform(patch("/post/999/content").session(session(3)).with(csrf()).contentType("application/json")
+                .content("{\"title\":\"标题\",\"content\":\"正文\"}")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void stateChangeDuringEditRejectsWrite() throws Exception {
+        concurrentChange = true;
+        mvc.perform(patch("/post/12/content").session(session(3)).with(csrf()).contentType("application/json")
+                .content("{\"title\":\"标题\",\"content\":\"正文\"}"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.errorCode").value("POST_STATE_CONFLICT"));
+        assertEquals("正文12", POSTS.get(12).getContent());
+    }
+
+    @ParameterizedTest
     @ValueSource(ints = {0, 3, 9})
     void publicDetailOnlyLetsTheAuthorHide(int viewerId) throws Exception {
         var request = get("/post/12");
@@ -465,6 +526,14 @@ class PostVisibilityTests {
         @Bean PostMapper posts() {
             return mapper(PostMapper.class, (proxy, method, args) -> {
                 if (method.getName().equals("selectById")) return POSTS.get((Integer) args[0]);
+                if (method.getName().equals("editContent")) {
+                    Post post = POSTS.get((Integer) args[0]);
+                    if (post != null && concurrentChange) post.setStatus(0);
+                    if (post == null || !post.getAuthorId().equals(args[1]) ||
+                            !List.of(1, 2).contains(post.getStatus())) return 0;
+                    post.setTitle((String) args[2]); post.setContent((String) args[3]);
+                    return 1;
+                }
                 if (method.getName().equals("delete")) {
                     deletes++;
                     LambdaQueryWrapper<Post> wrapper = (LambdaQueryWrapper<Post>) args[0];

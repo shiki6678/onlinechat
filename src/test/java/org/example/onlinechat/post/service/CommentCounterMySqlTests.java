@@ -109,6 +109,23 @@ class CommentCounterMySqlTests {
     private CreateCommentDto dto() {
         var dto = new CreateCommentDto(); dto.setContent("test comment"); return dto;
     }
+
+    @Test
+    void editPreservesMetadataCountersAndVisibilityInRealMysql() {
+        var dto = new org.example.onlinechat.post.pojo.dto.EditPostDto();
+        dto.setTitle("字".repeat(30)); dto.setContent("文".repeat(1000));
+        jdbc.update("UPDATE post SET status=2, like_count=8, create_time='2020-01-01 00:00:00', update_time='2020-01-01 00:00:00' WHERE post_id=12");
+        posts.editPost(12, dto, new LoginUser(3));
+        assertEquals(dto.getTitle(), jdbc.queryForObject("SELECT title FROM post WHERE post_id=12", String.class));
+        assertEquals(dto.getContent(), jdbc.queryForObject("SELECT content FROM post WHERE post_id=12", String.class));
+        assertEquals(2, jdbc.queryForObject("SELECT status FROM post WHERE post_id=12", Integer.class));
+        assertEquals(8, jdbc.queryForObject("SELECT like_count FROM post WHERE post_id=12", Integer.class));
+        assertEquals(0, count(12));
+        assertEquals(2020, jdbc.queryForObject("SELECT YEAR(create_time) FROM post WHERE post_id=12", Integer.class));
+        assertTrue(jdbc.queryForObject("SELECT update_time > '2020-01-01 00:00:00' FROM post WHERE post_id=12", Boolean.class));
+        // 相同内容再次保存也应成功。
+        posts.editPost(12, dto, new LoginUser(3));
+    }
     private long count(int id) { return jdbc.queryForObject("SELECT `count` FROM post WHERE post_id=?", Long.class, id); }
     private long commentRows() { return jdbc.queryForObject("SELECT COUNT(*) FROM comment WHERE post_id=12", Long.class); }
 

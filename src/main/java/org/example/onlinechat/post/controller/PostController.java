@@ -7,6 +7,7 @@ import lombok.RequiredArgsConstructor;
 import org.example.onlinechat.common.LoginUser;
 import org.example.onlinechat.common.Result;
 import org.example.onlinechat.post.pojo.dto.CreatePostDto;
+import org.example.onlinechat.post.pojo.dto.EditPostDto;
 import org.example.onlinechat.post.service.PostService;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 
@@ -47,6 +48,14 @@ public class PostController {
     public Result restorePost(@PathVariable Integer postId,
                               @AuthenticationPrincipal LoginUser loginUser) {
         postService.restorePost(postId, loginUser);
+        return Result.success();
+    }
+
+    @PatchMapping("/{postId}/content")
+    public Result editPost(@PathVariable Integer postId,
+                           @Valid @RequestBody EditPostDto dto,
+                           @AuthenticationPrincipal LoginUser loginUser) {
+        postService.editPost(postId, dto, loginUser);
         return Result.success();
     }
 }
