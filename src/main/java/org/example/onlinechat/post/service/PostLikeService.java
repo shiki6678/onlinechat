@@ -46,9 +46,10 @@ public class PostLikeService {
         List<String> keys = List.of(
                 RedisCommonString.USER_LIKE_KEY.getKey() + target,
                 RedisCommonString.POST_LIKE_KEY.getKey() + target,
-                RedisCommonString.POST_LIKE_VERSION_KEY.getKey() + target);
+                RedisCommonString.POST_LIKE_VERSION_KEY.getKey() + target,
+                RedisCommonString.USER_LIKED_POSTS_KEY.getKey() + "{" + userId + "}");
         List<?> result = stringRedisTemplate.execute(
-                POST_LIKE_SCRIPT, keys, userId.toString(), status.toString());
+                POST_LIKE_SCRIPT, keys, userId.toString(), status.toString(), postId.toString());
         if (result == null || result.size() != 3 || !(result.get(0) instanceof Long delta)
                 || !(result.get(1) instanceof Long count) || !(result.get(2) instanceof Long version)
                 || count < 0 || version < 0 || (delta != 0 && delta != 2 * status - 1)

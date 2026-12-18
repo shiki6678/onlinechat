@@ -35,13 +35,16 @@ import static org.mockito.Mockito.mock;
 @EnabledIfSystemProperty(named = "verify.likes", matches = "true")
 class PostLikeIntegrationTests {
     private static final LoginUser USER = new LoginUser(3);
-    private static final List<String> KEYS = List.of("like:users:{12}", "like:count:{12}", "like:ver:{12}");
+    private static final List<String> KEYS = List.of("like:users:{12}", "like:count:{12}", "like:ver:{12}",
+            "like:posts:{3}", "like:posts:{4}");
     private static Connection connection;
     private static JdbcTemplate db;
     private static LettuceConnectionFactory factory;
     private static StringRedisTemplate redis;
     private static PostLikeService service;
     private static PostService posts;
+    private static PostLikeMapper likeMapper;
+    private static UserLikedPostService likedPosts;
 
     @BeforeAll
     static void start() throws Exception {
@@ -63,11 +66,16 @@ class PostLikeIntegrationTests {
         config.setMapUnderscoreToCamelCase(true);
         var bean = new MybatisSqlSessionFactoryBean();
         bean.setConfiguration(config);
+        var pagination = new com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor();
+        pagination.addInnerInterceptor(new com.baomidou.mybatisplus.extension.plugins.inner.PaginationInnerInterceptor(
+                com.baomidou.mybatisplus.annotation.DbType.MYSQL));
+        bean.setPlugins(pagination);
         bean.setDataSource(source);
         bean.afterPropertiesSet();
         config.addMapper(PostMapper.class);
         config.addMapper(PostLikeMapper.class);
         var session = new SqlSessionTemplate(bean.getObject());
+        likeMapper = session.getMapper(PostLikeMapper.class);
         factory = new LettuceConnectionFactory("localhost", 6379);
         factory.afterPropertiesSet();
         redis = new StringRedisTemplate(factory);
@@ -79,6 +87,9 @@ class PostLikeIntegrationTests {
                 session.getMapper(PostMapper.class), new TransactionTemplate(new DataSourceTransactionManager(source)));
         posts = new PostService(session.getMapper(PostMapper.class), mock(BarMapper.class),
                 mock(UserMapper.class), mock(CommentMapper.class), session.getMapper(PostLikeMapper.class));
+        var bars = mock(BarMapper.class);
+        org.mockito.Mockito.when(bars.selectList(org.mockito.Mockito.any())).thenReturn(List.of());
+        likedPosts = new UserLikedPostService(redis, session.getMapper(PostMapper.class), bars);
     }
 
     @BeforeEach
@@ -95,6 +106,38 @@ class PostLikeIntegrationTests {
     static void close() throws Exception {
         if (connection != null) connection.close();
         if (factory != null) factory.destroy();
+    }
+
+    @Test
+    void missingUserIndexReturnsEmptyWithoutInitialization() {
+        assertEquals(0, likedPosts.getLikes(1, USER).getTotal());
+        assertEquals(0L, redis.countExistingKeys(KEYS));
+    }
+
+    @Test
+    void userListFiltersVisibilityAndUncommittedOrCancelledIndexMembersBeforePaging() {
+        for (int id = 20; id < 45; id++) {
+            db.update("INSERT INTO post(post_id,bar_id,author_id,title,content,status) VALUES(?,7,4,'list','list',1)", id);
+            db.update("INSERT INTO post_like(post_id,user_id,status,version) VALUES(?,3,1,1)", id);
+        }
+        db.update("UPDATE post SET status=0 WHERE post_id=20");
+        db.update("UPDATE post SET status=2 WHERE post_id IN (21,22)");
+        db.update("UPDATE post SET author_id=3 WHERE post_id=22");
+        db.update("UPDATE post_like SET status=0 WHERE post_id=23");
+        for (int id = 20; id < 45; id++) redis.opsForZSet().add("like:posts:{3}", Integer.toString(id), id);
+        redis.opsForZSet().add("like:posts:{3}", "999", 999);
+        var first = likedPosts.getLikes(1, USER);
+        assertEquals(22, first.getTotal());
+        assertEquals(20, first.getRecords().size());
+        assertEquals(44, first.getRecords().getFirst().getPostId());
+        assertTrue(first.getRecords().stream().allMatch(vo -> vo.getLiked() && vo.getCanLike()));
+        var second = likedPosts.getLikes(2, USER);
+        assertEquals(2, second.getRecords().size());
+        var hidden = second.getRecords().stream().filter(vo -> vo.getPostId() == 22).findFirst().orElseThrow();
+        assertTrue(hidden.getLiked()); assertFalse(hidden.getCanLike());
+        assertEquals(0, likedPosts.getLikes(1, new LoginUser(4)).getTotal());
+        assertThrows(BusinessException.class, () -> likedPosts.getLikes(1, null));
+        assertThrows(BusinessException.class, () -> likedPosts.getLikes(0, USER));
     }
 
     private void check(int status, int version, int count) {
@@ -129,11 +172,13 @@ class PostLikeIntegrationTests {
         assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM post_like", Integer.class));
         service.postLike(USER, 12, 1);
         service.postLike(USER, 12, 1);
+        assertNotNull(redis.opsForZSet().score("like:posts:{3}", "12"));
         check(1, 1, 1);
         service.postLike(new LoginUser(4), 12, 1);
         check(1, 1, 2);
         service.postLike(USER, 12, 0);
         service.postLike(USER, 12, 0);
+        assertNull(redis.opsForZSet().score("like:posts:{3}", "12"));
         check(0, 2, 1);
         assertEquals("1", redis.opsForValue().get(KEYS.get(1)));
         assertEquals("2", redis.opsForHash().get(KEYS.get(2), "3"));
