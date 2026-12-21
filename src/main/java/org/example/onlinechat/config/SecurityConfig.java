@@ -97,6 +97,7 @@ public class SecurityConfig {
                                 "/register/email"
                         ).permitAll()
 
+                        .requestMatchers(HttpMethod.GET, "/bar/following", "/bar/created").authenticated()
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/auth/me",

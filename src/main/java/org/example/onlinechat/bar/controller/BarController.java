@@ -37,8 +37,18 @@ public class BarController {
         return Result.success(barService.createBar(createBarDto, loginUser.userId()));
     }
 
+    @GetMapping("/following")
+    public Result following(@RequestParam(defaultValue = "1") Integer page, @AuthenticationPrincipal LoginUser viewer) {
+        return Result.success(barService.following(page, viewer));
+    }
+
+    @GetMapping("/created")
+    public Result created(@RequestParam(defaultValue = "1") Integer page, @AuthenticationPrincipal LoginUser viewer) {
+        return Result.success(barService.created(page, viewer));
+    }
+
     @GetMapping("/{barId}")
-    public Result getBarDetail(@PathVariable("barId") Integer barId) {
-        return Result.success(barService.getBarDetail(barId));
+    public Result getBarDetail(@PathVariable("barId") Integer barId, @AuthenticationPrincipal LoginUser viewer) {
+        return Result.success(barService.getBarDetail(barId, viewer));
     }
 }

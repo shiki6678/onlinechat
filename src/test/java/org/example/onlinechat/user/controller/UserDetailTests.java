@@ -77,7 +77,9 @@ class UserDetailTests {
         mvc.perform(get("/user/3"))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", containsString("no-store")))
-                .andExpect(jsonPath("$.data", aMapWithSize(9)))
+                .andExpect(jsonPath("$.data", aMapWithSize(11)))
+                .andExpect(jsonPath("$.data.followedBarCount").value(nullValue()))
+                .andExpect(jsonPath("$.data.createdBarCount").value(nullValue()))
                 .andExpect(jsonPath("$.data.followerCount").value(nullValue()))
                 .andExpect(jsonPath("$.data.followingCount").value(nullValue()))
                 .andExpect(jsonPath("$.data.friendCount").value(nullValue()))
@@ -95,6 +97,8 @@ class UserDetailTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.canEdit").value(true))
                 .andExpect(jsonPath("$.data.followingCount").value(6))
+                .andExpect(jsonPath("$.data.followedBarCount").value(5))
+                .andExpect(jsonPath("$.data.createdBarCount").value(2))
                 .andExpect(jsonPath("$.data.friendCount").value(2))
                 .andExpect(jsonPath("$.data.followerCount").value(3))
                 .andExpect(jsonPath("$.data.privateInfo", aMapWithSize(3)))
@@ -111,6 +115,8 @@ class UserDetailTests {
                         .param("viewerId", "3").param("isSelf", "true").param("canEdit", "true"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.userId").value(3))
+                .andExpect(jsonPath("$.data.followedBarCount").value(nullValue()))
+                .andExpect(jsonPath("$.data.createdBarCount").value(nullValue()))
                 .andExpect(jsonPath("$.data.canEdit").value(false))
                 .andExpect(jsonPath("$.data.followingCount").value(nullValue()))
                 .andExpect(jsonPath("$.data.friendCount").value(nullValue()))
@@ -226,7 +232,10 @@ class UserDetailTests {
             var follows = org.mockito.Mockito.mock(org.example.onlinechat.user.service.FollowService.class);
             org.mockito.Mockito.when(follows.counts(org.mockito.ArgumentMatchers.anyInt()))
                     .thenReturn(new org.example.onlinechat.user.pojo.vo.FollowCountsVo(6, 2, 3));
-            return new UserService(mapper, follows);
+            var bars = org.mockito.Mockito.mock(org.example.onlinechat.bar.service.BarService.class);
+            org.mockito.Mockito.when(bars.counts(org.mockito.ArgumentMatchers.anyInt()))
+                    .thenReturn(new org.example.onlinechat.bar.pojo.vo.BarCountsVo(5, 2));
+            return new UserService(mapper, follows, bars);
         }
         // Construct the update service directly: avatar is absent, so no OSS client is needed.
         @Bean ProfileController profileController(UserMapper mapper) {

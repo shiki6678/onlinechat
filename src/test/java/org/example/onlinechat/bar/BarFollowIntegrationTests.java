@@ -8,6 +8,7 @@ import org.example.onlinechat.bar.pojo.dto.CreateBarDto;
 import org.example.onlinechat.bar.service.BarFollowService;
 import org.example.onlinechat.bar.service.BarService;
 import org.example.onlinechat.common.LoginUser;
+import org.example.onlinechat.config.MybatisPlusConfig;
 import org.example.onlinechat.common.exception.BusinessException;
 import org.example.onlinechat.common.exception.ErrorCode;
 import org.junit.jupiter.api.*;
@@ -53,7 +54,7 @@ class BarFollowIntegrationTests {
         var source = new SingleConnectionDataSource(connection, true);
         db = new JdbcTemplate(source);
         tx = new TransactionTemplate(new DataSourceTransactionManager(source));
-        for (String table : List.of("user", "bar", "bar_follow")) {
+        for (String table : List.of("user", "bar", "bar_follow", "post")) {
             db.execute("CREATE TEMPORARY TABLE bf_template LIKE " + table);
             db.execute("CREATE TEMPORARY TABLE " + table + " LIKE bf_template");
             db.execute("DROP TEMPORARY TABLE bf_template");
@@ -68,6 +69,7 @@ class BarFollowIntegrationTests {
         var bean = new MybatisSqlSessionFactoryBean();
         bean.setConfiguration(config);
         bean.setDataSource(source);
+        bean.setPlugins(new MybatisPlusConfig().mybatisPlusInterceptor());
         bean.afterPropertiesSet();
         config.addMapper(BarMapper.class);
         config.addMapper(BarFollowMapper.class);
@@ -86,6 +88,7 @@ class BarFollowIntegrationTests {
 
     @BeforeEach
     void reset() {
+        db.execute("TRUNCATE TABLE post");
         db.execute("TRUNCATE TABLE bar_follow");
         db.execute("TRUNCATE TABLE bar");
     }
@@ -139,6 +142,65 @@ class BarFollowIntegrationTests {
         follows.setFollow(1, true, USER);
         assertEquals("3", redis.opsForHash().get("bar:follow:ver:{1}", "4"));
         assertEquals(1, mapper.context(1, 4).status());
+    }
+
+    @Test
+    void viewerFlagsPublicCountsAndCacheLoss() {
+        tx.executeWithoutResult(s -> create());
+        follows.setFollow(1, true, USER);
+        clearKeys();
+        db.update("""
+            INSERT INTO post(bar_id,author_id,title,content,status)
+            VALUES (1,3,'a','a',1),(1,3,'b','b',2),(1,3,'c','c',0)
+            """);
+        var guest = bars.getBarDetail(1, null);
+        assertEquals("Test", guest.getBarName());
+        assertEquals(2, guest.getFollowerCount());
+        assertEquals(1, guest.getPostCount());
+        assertFalse(guest.isOwner());
+        assertFalse(guest.isFollowed());
+        assertFalse(guest.isCanFollow());
+        var owner = bars.getBarDetail(1, OWNER);
+        assertTrue(owner.isOwner());
+        assertTrue(owner.isFollowed());
+        assertFalse(owner.isCanFollow());
+        var member = bars.getBarDetail(1, USER);
+        assertTrue(member.isFollowed());
+        assertTrue(member.isCanFollow());
+        assertFalse(member.isOwner());
+        assertEquals(1, bars.following(1, USER).getRecords().getFirst().getPostCount());
+        assertEquals(2, bars.created(1, OWNER).getRecords().getFirst().getFollowerCount());
+        follows.setFollow(1, false, USER);
+        assertFalse(bars.getBarDetail(1, USER).isFollowed());
+        assertEquals(1, bars.getBarDetail(1, OWNER).getFollowerCount());
+        assertEquals(0, bars.following(1, USER).getTotal());
+        assertEquals(0, bars.counts(4).followedBarCount());
+    }
+
+    @Test
+    void listsArePrivateAndOrderedWithStablePageBoundaries() {
+        for (int id = 1; id <= 21; id++) {
+            db.update("INSERT INTO bar(bar_id,bar_name,create_id,create_time) VALUES(?,?,3,'2026-01-01')", id, "bar"+id);
+            mapper.upsert(id, 3, 1, 1);
+        }
+        db.update("UPDATE bar_follow SET update_time='2026-01-01'");
+        db.update("UPDATE bar_follow SET update_time='2026-01-02' WHERE bar_id=1");
+        mapper.upsert(99, 3, 1, 1);
+        assertEquals(21, bars.counts(3).createdBarCount());
+        assertEquals(21, bars.counts(3).followedBarCount());
+        var first = bars.following(1, OWNER);
+        assertEquals(21, first.getTotal());
+        assertEquals(20, first.getRecords().size());
+        assertEquals(1, first.getRecords().getFirst().getBarId());
+        assertEquals(2, bars.following(2, OWNER).getRecords().getFirst().getBarId());
+        assertEquals(21, bars.created(1, OWNER).getRecords().getFirst().getBarId());
+        assertEquals(1, bars.created(2, OWNER).getRecords().getFirst().getBarId());
+        assertTrue(bars.created(3, OWNER).getRecords().isEmpty());
+        assertEquals(0, bars.created(1, USER).getTotal());
+        assertEquals(0, bars.following(1, USER).getTotal());
+        assertThrows(BusinessException.class, () -> bars.created(0, USER));
+        assertThrows(BusinessException.class, () -> bars.following(1, null));
+        assertThrows(BusinessException.class, () -> bars.getBarDetail(99, USER));
     }
 
     @Test

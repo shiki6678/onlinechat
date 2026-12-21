@@ -1,6 +1,7 @@
 package org.example.onlinechat.user.service;
 
 import lombok.RequiredArgsConstructor;
+import org.example.onlinechat.bar.service.BarService;
 import org.example.onlinechat.common.LoginUser;
 import org.example.onlinechat.common.exception.BusinessException;
 import org.example.onlinechat.common.exception.ErrorCode;
@@ -16,6 +17,7 @@ import org.springframework.stereotype.Service;
 public class UserService {
     private final UserMapper userMapper;
     private final FollowService followService;
+    private final BarService barService;
     public UserDetailVo getUserDetail(LoginUser loginUser,Integer selectId) {
         Integer userId = loginUser == null ? null : loginUser.userId();
         if(selectId == null || selectId<=0){
@@ -38,6 +40,9 @@ public class UserService {
         userDetailVo.setFollowingCount(counts.followingCount());
         userDetailVo.setFriendCount(counts.friendCount());
         userDetailVo.setFollowerCount(counts.followerCount());
+        var barCounts = barService.counts(selectId);
+        userDetailVo.setFollowedBarCount(barCounts.followedBarCount());
+        userDetailVo.setCreatedBarCount(barCounts.createdBarCount());
         PrivateInfo privateInfo=new PrivateInfo();
         BeanUtils.copyProperties(user,privateInfo);
         userDetailVo.setPrivateInfo(privateInfo);
