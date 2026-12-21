@@ -102,6 +102,7 @@ public class SecurityConfig {
                                 HttpMethod.GET,
                                 "/auth/me",
                                 "/auth/csrf",
+                                "/bar/list",
                                 "/bar/{barId}",
                                 "/bar/{barId}/posts",
                                 "/post/{postId}",

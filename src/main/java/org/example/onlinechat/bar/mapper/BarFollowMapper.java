@@ -1,9 +1,11 @@
 package org.example.onlinechat.bar.mapper;
 
+import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import org.apache.ibatis.annotations.*;
+import org.example.onlinechat.bar.pojo.entity.BarFollow;
 
 @Mapper
-public interface BarFollowMapper {
+public interface BarFollowMapper extends BaseMapper<BarFollow> {
     record Context(int ownerId, Integer userStatus, int status, long version) {}
 
     @Select("""

@@ -5,10 +5,12 @@ import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
 import org.example.onlinechat.bar.mapper.BarFollowMapper;
 import org.example.onlinechat.bar.mapper.BarMapper;
 import org.example.onlinechat.bar.pojo.dto.CreateBarDto;
+import org.example.onlinechat.bar.pojo.vo.GetBarDetailVo;
 import org.example.onlinechat.bar.service.BarFollowService;
 import org.example.onlinechat.bar.service.BarService;
 import org.example.onlinechat.common.LoginUser;
 import org.example.onlinechat.config.MybatisPlusConfig;
+import org.example.onlinechat.user.mapper.UserMapper;
 import org.example.onlinechat.common.exception.BusinessException;
 import org.example.onlinechat.common.exception.ErrorCode;
 import org.junit.jupiter.api.*;
@@ -73,6 +75,7 @@ class BarFollowIntegrationTests {
         bean.afterPropertiesSet();
         config.addMapper(BarMapper.class);
         config.addMapper(BarFollowMapper.class);
+        config.addMapper(UserMapper.class);
         var session = new SqlSessionTemplate(bean.getObject());
         mapper = session.getMapper(BarFollowMapper.class);
         factory = new LettuceConnectionFactory("localhost", 6379);
@@ -83,7 +86,7 @@ class BarFollowIntegrationTests {
             @Override public byte[] serialize(String key) { return super.serialize(prefix + key); }
         });
         follows = new BarFollowService(redis, mapper);
-        bars = new BarService(session.getMapper(BarMapper.class), follows);
+        bars = new BarService(session.getMapper(BarMapper.class), follows, mapper, session.getMapper(UserMapper.class));
     }
 
     @BeforeEach
@@ -201,6 +204,105 @@ class BarFollowIntegrationTests {
         assertThrows(BusinessException.class, () -> bars.created(0, USER));
         assertThrows(BusinessException.class, () -> bars.following(1, null));
         assertThrows(BusinessException.class, () -> bars.getBarDetail(99, USER));
+    }
+
+    @Test
+    void discoveryRanksActiveFollowersThenPublicPostsAndIncludesEmptyBars() {
+        db.update("""
+            INSERT INTO bar(bar_id,bar_name,create_id,create_time) VALUES
+            (1,'one',3,'2026-02-01'),(2,'two',4,'2026-01-01'),
+            (3,'three',4,'2026-01-01'),(4,'empty',3,'2026-03-01')
+            """);
+        db.update("""
+            INSERT INTO bar_follow(user_id,bar_id,status,version) VALUES
+            (3,1,1,1),(4,1,1,1),(4,2,1,1),(4,3,1,1),(3,4,1,1),(4,4,0,2),(99,4,1,1)
+            """);
+        db.update("""
+            INSERT INTO post(bar_id,author_id,title,content,status) VALUES
+            (2,4,'a','a',1),(2,4,'b','b',1),(3,4,'c','c',1),
+            (3,4,'hidden','d',2),(3,4,'blocked','e',0)
+            """);
+        var hot = bars.discover(1, "hot", null).getRecords();
+        assertEquals(List.of(1, 2, 3, 4), hot.stream().map(GetBarDetailVo::getBarId).toList());
+        assertEquals(2, hot.getFirst().getFollowerCount());
+        assertEquals(1, hot.get(2).getPostCount());
+        assertEquals(1, hot.getLast().getFollowerCount());
+        assertEquals(0, hot.getLast().getPostCount());
+        assertTrue(hot.stream().noneMatch(b -> b.isOwner() || b.isFollowed() || b.isCanFollow()));
+        var latest = bars.discover(1, "latest", OWNER).getRecords();
+        assertEquals(List.of(4, 1, 3, 2), latest.stream().map(GetBarDetailVo::getBarId).toList());
+        assertTrue(latest.getFirst().isOwner());
+        assertTrue(latest.getFirst().isFollowed());
+        assertFalse(latest.getFirst().isCanFollow());
+        assertTrue(latest.getLast().isCanFollow());
+        assertFalse(latest.getLast().isFollowed());
+        assertEquals(bars.getBarDetail(1, USER), bars.discover(1, "hot", USER).getRecords().getFirst());
+    }
+
+    @Test
+    void discoveryValidatesParametersAndPaginatesTies() {
+        assertEquals(ErrorCode.VALIDATION_FAILED, assertThrows(BusinessException.class,
+                () -> bars.discover(0, "hot", null)).getErrorCode());
+        assertEquals(ErrorCode.VALIDATION_FAILED, assertThrows(BusinessException.class,
+                () -> bars.discover(1, "unknown", null)).getErrorCode());
+        assertEquals(0, bars.discover(1, "hot", null).getTotal());
+        for (int id = 1; id <= 21; id++) {
+            db.update("INSERT INTO bar(bar_id,bar_name,create_id,create_time) VALUES(?,?,3,'2026-01-01')", id, "bar"+id);
+        }
+        for (String sort : List.of("hot", "latest")) {
+            var first = bars.discover(1, sort, null);
+            assertEquals(21, first.getTotal());
+            assertEquals(2, first.getPages());
+            assertEquals(20, first.getRecords().size());
+            assertEquals(21, first.getRecords().getFirst().getBarId());
+            assertEquals(2, first.getRecords().getLast().getBarId());
+            assertEquals(1, bars.discover(2, sort, null).getRecords().getFirst().getBarId());
+            assertTrue(bars.discover(3, sort, null).getRecords().isEmpty());
+        }
+    }
+
+    @Test
+    void inactiveViewerCannotSeePrivateListsOrOperateOnPublicBars() {
+        db.update("INSERT INTO bar(bar_name,create_id) VALUES('one',3)");
+        mapper.upsert(1, 3, 1, 1);
+        db.update("UPDATE user SET status=0 WHERE user_id=3");
+        try {
+            var guest = bars.getBarDetail(1, null);
+            assertEquals(0, guest.getFollowerCount());
+            assertEquals(guest, bars.getBarDetail(1, OWNER));
+            assertEquals(guest, bars.discover(1, "hot", OWNER).getRecords().getFirst());
+            assertTrue(bars.created(1, OWNER).getRecords().isEmpty());
+            assertTrue(bars.following(1, OWNER).getRecords().isEmpty());
+        } finally {
+            db.update("UPDATE user SET status=1 WHERE user_id=3");
+        }
+    }
+
+    private long selectCount() {
+        return Long.parseLong(db.queryForMap("SHOW SESSION STATUS LIKE 'Com_select'").get("Value").toString());
+    }
+
+    @Test
+    void queryCountIsIndependentOfPageLength() {
+        for (int id = 1; id <= 21; id++) {
+            db.update("INSERT INTO bar(bar_id,bar_name,create_id) VALUES(?,?,3)", id, "bar"+id);
+            mapper.upsert(id, 3, 1, 1);
+        }
+        for (int page : List.of(1, 2)) {
+            int size = page == 1 ? 20 : 1;
+            long before = selectCount();
+            assertEquals(size, bars.discover(page, "hot", OWNER).getRecords().size());
+            assertEquals(6, selectCount() - before);
+            before = selectCount();
+            assertEquals(size, bars.discover(page, "latest", null).getRecords().size());
+            assertEquals(4, selectCount() - before);
+            before = selectCount();
+            assertEquals(size, bars.created(page, OWNER).getRecords().size());
+            assertEquals(6, selectCount() - before);
+            before = selectCount();
+            assertEquals(size, bars.following(page, OWNER).getRecords().size());
+            assertEquals(6, selectCount() - before);
+        }
     }
 
     @Test

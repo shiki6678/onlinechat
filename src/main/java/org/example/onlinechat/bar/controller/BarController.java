@@ -37,6 +37,13 @@ public class BarController {
         return Result.success(barService.createBar(createBarDto, loginUser.userId()));
     }
 
+    @GetMapping("/list")
+    public Result discover(@RequestParam(defaultValue = "1") Integer page,
+                           @RequestParam(defaultValue = "hot") String sort,
+                           @AuthenticationPrincipal LoginUser viewer) {
+        return Result.success(barService.discover(page, sort, viewer));
+    }
+
     @GetMapping("/following")
     public Result following(@RequestParam(defaultValue = "1") Integer page, @AuthenticationPrincipal LoginUser viewer) {
         return Result.success(barService.following(page, viewer));

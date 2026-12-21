@@ -6,52 +6,47 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.example.onlinechat.bar.pojo.entity.Bar;
-import org.example.onlinechat.bar.pojo.vo.GetBarDetailVo;
 
 import java.util.List;
 
 @Mapper
 public interface BarMapper extends BaseMapper<Bar> {
-    String BAR_VIEW = """
-        SELECT b.bar_id, b.bar_name, b.bar_avatar, b.bar_bio,
-               (SELECT COUNT(*) FROM post p WHERE p.bar_id=b.bar_id AND p.status=1) AS postCount,
-               COALESCE(f.status=1, FALSE) AS followed,
-               COALESCE(b.create_id=u.user_id, FALSE) AS owner,
-               (u.user_id IS NOT NULL AND b.create_id!=u.user_id) AS canFollow
-        FROM bar b
-        LEFT JOIN user u ON u.user_id=#{userId} AND u.status=1
-        LEFT JOIN bar_follow f ON f.bar_id=b.bar_id AND f.user_id=u.user_id
+    String FOLLOWER_COUNTS = """
+        SELECT f.bar_id, COUNT(*) AS total
+        FROM bar_follow f JOIN user u ON u.user_id=f.user_id AND u.status=1
+        WHERE f.status=1
+        """;
+    String POST_COUNTS = "SELECT p.bar_id, COUNT(*) AS total FROM post p WHERE p.status=1 ";
+    String FOLLOWED_BARS = """
+        FROM bar_follow f JOIN bar b ON b.bar_id=f.bar_id
+        WHERE f.user_id=#{userId} AND f.status=1
         """;
 
-    @Select(BAR_VIEW + " WHERE b.bar_id=#{barId}")
-    GetBarDetailVo detail(@Param("barId") int barId, @Param("userId") Integer userId);
+    // 先分组再关联，避免逐吧执行相关子查询，也保留没有关注或帖子的吧。
+    @Select("SELECT b.* FROM bar b "
+            + "LEFT JOIN (" + FOLLOWER_COUNTS + " GROUP BY f.bar_id) followers ON followers.bar_id=b.bar_id "
+            + "LEFT JOIN (" + POST_COUNTS + " GROUP BY p.bar_id) posts ON posts.bar_id=b.bar_id "
+            + "ORDER BY COALESCE(followers.total,0) DESC, COALESCE(posts.total,0) DESC, b.bar_id DESC")
+    IPage<Bar> hot(IPage<Bar> page);
 
-    @Select(BAR_VIEW + " WHERE f.status=1 ORDER BY f.update_time DESC, f.id DESC")
-    IPage<GetBarDetailVo> following(IPage<GetBarDetailVo> page, @Param("userId") int userId);
+    @Select("SELECT b.* " + FOLLOWED_BARS + " ORDER BY f.update_time DESC, f.id DESC")
+    IPage<Bar> following(IPage<Bar> page, @Param("userId") int userId);
 
-    @Select(BAR_VIEW + " WHERE b.create_id=u.user_id ORDER BY b.create_time DESC, b.bar_id DESC")
-    IPage<GetBarDetailVo> created(IPage<GetBarDetailVo> page, @Param("userId") int userId);
-
-    record FollowerCount(int barId, long total) {}
-
-    @Select("""
-        <script>
-        SELECT f.bar_id, COUNT(*) AS total FROM bar_follow f
-        JOIN user u ON u.user_id=f.user_id AND u.status=1
-        WHERE f.status=1 AND f.bar_id IN
-        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
-        GROUP BY f.bar_id
-        </script>
-        """)
-    List<FollowerCount> followerCounts(@Param("ids") List<Integer> ids);
-
-    @Select("""
-        SELECT COUNT(*) FROM bar_follow f JOIN bar b ON b.bar_id=f.bar_id
-        WHERE f.user_id=#{userId} AND f.status=1
-        """)
+    @Select("SELECT COUNT(*) " + FOLLOWED_BARS)
     long followedBarCount(@Param("userId") int userId);
 
-    @Select("SELECT COUNT(*) FROM bar WHERE create_id=#{userId}")
-    long createdBarCount(@Param("userId") int userId);
+    record BarCount(int barId, long total) {}
+
+    String PAGE_IDS = """
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        """;
+
+    @Select("<script>" + FOLLOWER_COUNTS
+            + " AND f.bar_id IN " + PAGE_IDS + " GROUP BY f.bar_id</script>")
+    List<BarCount> followerCounts(@Param("ids") List<Integer> ids);
+
+    @Select("<script>" + POST_COUNTS
+            + " AND p.bar_id IN " + PAGE_IDS + " GROUP BY p.bar_id</script>")
+    List<BarCount> postCounts(@Param("ids") List<Integer> ids);
 
 }

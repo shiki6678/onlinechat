@@ -61,6 +61,16 @@ class BarControllerTests {
         verifyNoMoreInteractions(service);
     }
 
+    @Test void discoveryIsPublicAndUsesOnlySessionIdentity() throws Exception {
+        mvc.perform(get("/bar/list")).andExpect(status().isOk());
+        verify(service).discover(1, "hot", null);
+        mvc.perform(get("/bar/list").session(session()).param("userId", "99")
+                .param("page", "2").param("sort", "latest")).andExpect(status().isOk());
+        verify(service).discover(2, "latest", new LoginUser(3));
+        mvc.perform(get("/bar/list").param("page", "bad")).andExpect(status().isBadRequest());
+        verifyNoMoreInteractions(service);
+    }
+
     @Test void listsUseSessionIdentity() throws Exception {
         mvc.perform(get("/bar/following").session(session()).param("userId", "99")).andExpect(status().isOk());
         mvc.perform(get("/bar/created").session(session()).param("userId", "99").param("page", "2"))
