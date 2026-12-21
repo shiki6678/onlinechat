@@ -18,7 +18,6 @@ import org.example.onlinechat.post.pojo.vo.PostAuthorVo;
 import org.example.onlinechat.user.mapper.UserMapper;
 import org.example.onlinechat.user.pojo.entity.User;
 import org.springframework.beans.BeanUtils;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 import java.util.Map;
@@ -30,36 +29,30 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class RecommendService {
+    private static final int PAGE_SIZE = 20;
 
     private final PostMapper postMapper;
     private final UserMapper userMapper;
     private final BarMapper barMapper;
-    private final StringRedisTemplate stringRedisTemplate;
     private final PostListLikeService listLikes;
-    public IPage<GetRecommendVo> getRecommend(Integer page, LoginUser loginUser) {
 
-
-
-
-
-
-        //数据不存在
-        if(page<=0){
+    public IPage<GetRecommendVo> getRecommend(Integer page, String sort, LoginUser loginUser) {
+        boolean hot = "hot".equals(sort);
+        if (page == null || page <= 0 || (!hot && !"latest".equals(sort))) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED);
         }
-        LambdaQueryWrapper<Post> wrapper=new LambdaQueryWrapper<>();
-        wrapper.select(
-                Post::getPostId,
-                Post::getBarId,
-                Post::getAuthorId,
-                Post::getTitle,
-                Post::getCreateTime,
-                Post::getCount, Post::getLikeCount
-                )
-                .eq(Post::getStatus, 1)
-                .orderByDesc(Post::getCount,Post::getCreateTime,Post::getPostId);
-        Page<Post> results=postMapper.selectPage(new Page<Post>(page,20),wrapper);//分页查询
 
+        var query = new LambdaQueryWrapper<Post>()
+                .select(Post::getPostId, Post::getBarId, Post::getAuthorId, Post::getTitle,
+                        Post::getCreateTime, Post::getCount, Post::getLikeCount)
+                .eq(Post::getStatus, 1)
+                .orderByDesc(hot, Post::getCount)
+                .orderByDesc(Post::getCreateTime, Post::getPostId);
+        var results = postMapper.selectPage(new Page<Post>(page, PAGE_SIZE), query);
+        return assemble(results, loginUser);
+    }
+
+    private IPage<GetRecommendVo> assemble(IPage<Post> results, LoginUser loginUser) {
         Set<Integer> authors=results.getRecords().stream()
                 .map(Post::getAuthorId)
                 .filter(Objects::nonNull)

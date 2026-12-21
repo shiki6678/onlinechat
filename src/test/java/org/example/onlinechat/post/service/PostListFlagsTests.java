@@ -13,7 +13,6 @@ import org.example.onlinechat.user.mapper.UserMapper;
 import org.example.onlinechat.user.pojo.entity.User;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.BeanWrapperImpl;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -39,22 +38,26 @@ class PostListFlagsTests {
         when(likes.selectList(any())).thenReturn(List.of(liked));
         var bar = new BarPostService(bars, posts, users, helper);
         var profile = new UserPostService(users, posts, bars, helper);
-        var recommend = new RecommendService(posts, users, bars, mock(StringRedisTemplate.class), helper);
+        var recommend = new RecommendService(posts, users, bars, helper);
         var search = new SearchService(posts, users, bars, helper);
         var viewer = new LoginUser(3);
         for (Object vo : List.of(
                 bar.getBarPosts(7, 1, viewer).getRecords().getFirst(),
                 profile.getUserPosts(3, 1, viewer).getRecords().getFirst(),
-                recommend.getRecommend(1, viewer).getRecords().getFirst(),
+                recommend.getRecommend(1, "hot", viewer).getRecords().getFirst(),
+                recommend.getRecommend(1, "latest", viewer).getRecords().getFirst(),
                 search.getPostSearch("test", 1, viewer).getRecords().getFirst())) {
             var bean = new BeanWrapperImpl(vo);
             assertEquals(true, bean.getPropertyValue("liked"));
             assertEquals(true, bean.getPropertyValue("canLike"));
         }
-        verify(likes, times(4)).selectList(any());
+        verify(likes, times(5)).selectList(any());
         clearInvocations(likes);
-        var guest = recommend.getRecommend(1, null).getRecords().getFirst();
-        assertFalse(guest.getLiked()); assertFalse(guest.getCanLike());
+        for (String sort : List.of("hot", "latest")) {
+            var guest = recommend.getRecommend(1, sort, null).getRecords().getFirst();
+            assertFalse(guest.getLiked());
+            assertFalse(guest.getCanLike());
+        }
         verifyNoInteractions(likes);
         post.setStatus(2);
         var hidden = profile.getUserPosts(3, 1, viewer).getRecords().getFirst();
