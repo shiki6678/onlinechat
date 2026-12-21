@@ -11,6 +11,7 @@ import org.example.onlinechat.common.exception.BusinessException;
 import org.example.onlinechat.common.exception.ErrorCode;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import static org.example.onlinechat.config.DefaultAvatarUtils.BAR_DEFAULT_AVATAR;
 
@@ -18,6 +19,9 @@ import static org.example.onlinechat.config.DefaultAvatarUtils.BAR_DEFAULT_AVATA
 @RequiredArgsConstructor
 public class BarService {
     private final BarMapper barMapper;
+    private final BarFollowService barFollowService;
+
+    @Transactional
     public CreateBarVo createBar(CreateBarDto createBarDto,Integer userid) {
         Bar bar=new Bar();
         bar.setBarName(createBarDto.getBarName());
@@ -28,6 +32,7 @@ public class BarService {
         if(rows!=1){
             throw new BusinessException(ErrorCode.CREATE_BAR_FAILED);
         }
+        barFollowService.followNewBar(bar.getBarId(), userid);
         CreateBarVo createBarVo=new CreateBarVo();
         BeanUtils.copyProperties(bar,createBarVo);
 

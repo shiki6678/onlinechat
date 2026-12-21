@@ -21,6 +21,12 @@ public enum RedisCommonString {
     USER_FOLLOWERS_KEY("followers:"),
     /** Hash，后缀 {userId}，field=targetUserId，value=单向关注操作版本。 */
     USER_FOLLOW_VERSION_KEY("follow:ver:"),
+    /** Set，后缀 {barId}，成员为关注该吧的 userId。 */
+    BAR_FOLLOWERS_KEY("bar:followers:"),
+    /** Set，后缀 {userId}，成员为已关注的 barId。 */
+    USER_FOLLOWED_BARS_KEY("bar:following:"),
+    /** Hash，后缀 {barId}，field=userId，value=吧关注关系版本。 */
+    BAR_FOLLOW_VERSION_KEY("bar:follow:ver:"),
     /** String，后缀为原始邮箱地址，值为注册验证码，存活5分钟。 */
     REGISTER_EMAIL_CODE_KEY("code:");
 

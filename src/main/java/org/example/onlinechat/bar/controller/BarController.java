@@ -4,6 +4,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.example.onlinechat.bar.pojo.dto.CreateBarDto;
 import org.example.onlinechat.bar.service.BarService;
+import org.example.onlinechat.bar.service.BarFollowService;
 import org.example.onlinechat.common.LoginUser;
 import org.example.onlinechat.common.Result;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -15,6 +16,19 @@ import org.springframework.web.bind.annotation.*;
 public class BarController {
 
     private final BarService barService;
+    private final BarFollowService barFollowService;
+
+    @PutMapping("/{barId}/follow")
+    public Result follow(@PathVariable Integer barId, @AuthenticationPrincipal LoginUser viewer) {
+        barFollowService.setFollow(barId, true, viewer);
+        return Result.success();
+    }
+
+    @DeleteMapping("/{barId}/follow")
+    public Result unfollow(@PathVariable Integer barId, @AuthenticationPrincipal LoginUser viewer) {
+        barFollowService.setFollow(barId, false, viewer);
+        return Result.success();
+    }
 
     @PostMapping("/create")
     public Result createBar
