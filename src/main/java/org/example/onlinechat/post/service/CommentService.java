@@ -1,6 +1,7 @@
 package org.example.onlinechat.post.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
@@ -9,7 +10,6 @@ import org.example.onlinechat.common.exception.BusinessException;
 import org.example.onlinechat.common.exception.ErrorCode;
 import org.example.onlinechat.config.DefaultAvatarUtils;
 import org.example.onlinechat.post.mapper.CommentMapper;
-
 import org.example.onlinechat.post.mapper.PostMapper;
 import org.example.onlinechat.post.pojo.dto.CreateCommentDto;
 import org.example.onlinechat.post.pojo.entity.Comment;
@@ -42,29 +42,51 @@ public class CommentService {
     public CreateCommentVo createComment(LoginUser loginUser,
                                          Integer postId,
                                          CreateCommentDto createCommentDto) {
-        Integer userId=loginUser==null?null: loginUser.userId();
-        if(userId==null||userId<=0||postId==null||postId<=0){
+        Integer userId = loginUser == null ? null : loginUser.userId();
+        if (userId == null || userId <= 0 || postId == null || postId <= 0) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED);
         }
-        // 原子更新同时检查当前帖子状态；无需先执行额外的锁定查询。
+        // 先更新公开帖计数，再更新一级评论，任一步失败均回滚。
         if (postMapper.incrementCommentCount(postId) != 1) {
             throw new BusinessException(ErrorCode.POST_NOT_FOUND);
         }
-        Comment comment=new Comment();
+        Comment comment = new Comment();
         comment.setContent(createCommentDto.getContent());
         comment.setAuthorId(userId);
         comment.setPostId(postId);
         comment.setStatus(1);
         comment.setCreateTime(LocalDateTime.now());
-        int rows= commentMapper.insert(comment);
-        if(rows!=1){
+        if (createCommentDto.getParentId() != null) {
+            fillReplyInfo(comment, createCommentDto.getParentId());
+        }
+        if (commentMapper.insert(comment) != 1) {
             throw new BusinessException(ErrorCode.CREATE_FAILED);
         }
-        CreateCommentVo createCommentVo=new CreateCommentVo();
-        BeanUtils.copyProperties(comment,createCommentVo);
-
-        return createCommentVo;
+        CreateCommentVo vo = new CreateCommentVo();
+        BeanUtils.copyProperties(comment, vo);
+        return vo;
     }
+
+    private void fillReplyInfo(Comment comment, Integer parentId) {
+        Comment target = commentMapper.selectById(parentId);
+        if (target == null || !comment.getPostId().equals(target.getPostId())
+                || !Integer.valueOf(1).equals(target.getStatus())) {
+            throw new BusinessException(ErrorCode.COMMENT_NOT_FOUND);
+        }
+        // 回复二级评论时保留直接回复对象，计数仍归属同一条一级评论。
+        Integer rootId = target.getRootId() == null ? target.getCommentId() : target.getRootId();
+        if (commentMapper.incrementReplyCount(rootId, comment.getPostId()) != 1) {
+            throw new BusinessException(ErrorCode.COMMENT_NOT_FOUND);
+        }
+        comment.setRootId(rootId);
+        comment.setParentId(parentId);
+        comment.setReplyUserId(target.getAuthorId());
+    }
+
+
+
+
+
     //分条数查询评论，每次20条
     public IPage<GetPostCommentsVo> getPostComments(Integer page, Integer postId, LoginUser loginUser) {
         if (postId == null || postId <= 0) {
@@ -93,9 +115,11 @@ public class CommentService {
                 Comment::getPostId,
                 Comment::getAuthorId,
                 Comment::getContent,
-                Comment::getCreateTime
+                Comment::getCreateTime,
+                Comment::getReplyCount
                 ).eq(Comment::getPostId, postId)
                 .eq(Comment::getStatus, 1)
+                .isNull(Comment::getRootId)
                 .orderByAsc(Comment::getCreateTime, Comment::getCommentId);
         Page<Comment> results =commentMapper.selectPage(new Page<Comment>(page,20),wrapper);
         /*
@@ -134,6 +158,7 @@ public class CommentService {
                         author.setAvatar(DefaultAvatarUtils.USER_DEFAULT_AVATAR);
                     }
                     vo.setCanDelete(userId != null && userId.equals(comment.getAuthorId()));
+
                     vo.setAuthor(author);
                     return vo;
                 }
@@ -165,17 +190,33 @@ public class CommentService {
         if(userId.equals(comment.getAuthorId())&&postId.equals(comment.getPostId())){
             // 先写帖子、再写评论；SQL 还会按当前状态重新检查帖子可见范围。
             int countRows = postMapper.decrementCommentCount(postId, userId);
-            int rows=commentMapper.delete(new LambdaQueryWrapper<Comment>()
-                    .eq(Comment::getCommentId, commentId)
-                    .eq(Comment::getPostId, postId)
-                    .eq(Comment::getAuthorId, userId)
-                    .eq(Comment::getStatus, 1));
+            if (Integer.valueOf(0).equals(comment.getReplyCount())) {
+                int rows=commentMapper.delete(new LambdaQueryWrapper<Comment>()
+                        .eq(Comment::getCommentId, commentId)
+                        .eq(Comment::getPostId, postId)
+                        .eq(Comment::getAuthorId, userId)
+                        .eq(Comment::getStatus, 1)
+                        .isNull(Comment::getRootId)
+                        .eq(Comment::getReplyCount, 0));
 
-            if(rows==0){
-                throw new BusinessException(ErrorCode.COMMENT_NOT_FOUND);
-            }
-            if(rows!=1){
-                throw new BusinessException(ErrorCode.INTERNAL_ERROR);
+                if(rows==0){
+                    throw new BusinessException(ErrorCode.COMMENT_NOT_FOUND);
+                }
+                if(rows!=1){
+                    throw new BusinessException(ErrorCode.INTERNAL_ERROR);
+                }
+            } else {
+                int rows = commentMapper.update(null, new LambdaUpdateWrapper<Comment>()
+                        .eq(Comment::getCommentId, commentId)
+                        .eq(Comment::getPostId, postId)
+                        .eq(Comment::getAuthorId, userId)
+                        .eq(Comment::getStatus, 1)
+                        .isNull(Comment::getRootId)
+                        .gt(Comment::getReplyCount, 0)
+                        .set(Comment::getStatus, 2));
+                if (rows != 1) {
+                    throw new BusinessException(ErrorCode.UPDATE_FAILED);
+                }
             }
             // 即使计数未更新也检查实际删除结果：并发已删除返回404，其他不一致回滚。
             if (countRows != 1) {
@@ -185,5 +226,6 @@ public class CommentService {
         else{
             throw new BusinessException(ErrorCode.NO_PERMISSION);
         }
+
     }
 }

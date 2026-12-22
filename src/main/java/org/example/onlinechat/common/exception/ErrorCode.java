@@ -39,7 +39,8 @@ public enum ErrorCode {
     DELETE_POST_FAILED("删除帖子失败，请稍后重试"),
     CREATE_BAR_FAILED("创建失败，请稍后重试"),
     UPDATE_FAILED("更新失败，请稍后重试"),
-    INTERNAL_ERROR("服务暂时出现问题，请稍后重试");
+    INTERNAL_ERROR("服务暂时出现问题，请稍后重试"),
+    DELETE_FILED("删除失败请稍后再试");
 
 
     private final String message;

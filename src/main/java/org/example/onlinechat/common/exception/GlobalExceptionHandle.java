@@ -218,7 +218,8 @@ public class GlobalExceptionHandle {
                  CREATE_POST_FAILED,
                  DELETE_POST_FAILED,
                  UPDATE_FAILED,
-                 INTERNAL_ERROR -> 500;
+                 INTERNAL_ERROR ,
+                 DELETE_FILED-> 500;
         };
     }
 

@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.example.onlinechat.bar.mapper.BarMapper;
+import org.example.onlinechat.config.MybatisPlusConfig;
 import org.example.onlinechat.bar.pojo.entity.Bar;
 import org.example.onlinechat.common.LoginUser;
 import org.example.onlinechat.common.exception.BusinessException;
@@ -61,15 +62,16 @@ class CommentCounterMySqlTests {
         connection = DriverManager.getConnection(environment.resolveRequiredPlaceholders(config.getProperty("spring.datasource.url")), auth);
         try {
             // 同名临时表仅在这条连接内遮蔽业务表，关闭连接自动销毁；不复制业务数据。
-            try (var statement = connection.createStatement()) {
-                // MySQL 不允许目标和 LIKE 来源同名，先经独立临时模板复制结构。
-                statement.execute("CREATE TEMPORARY TABLE counter_test_post_template LIKE post");
-                statement.execute("CREATE TEMPORARY TABLE post LIKE counter_test_post_template");
-                statement.execute("DROP TEMPORARY TABLE counter_test_post_template");
-                statement.execute("CREATE TEMPORARY TABLE counter_test_comment_template LIKE comment");
-                statement.execute("CREATE TEMPORARY TABLE comment LIKE counter_test_comment_template");
-                statement.execute("DROP TEMPORARY TABLE counter_test_comment_template");
-            }
+//            try (var statement = connection.createStatement()) {
+//                // MySQL 不允许目标和 LIKE 来源同名，先经独立临时模板复制结构。
+//                statement.execute("CREATE TEMPORARY TABLE counter_test_post_template LIKE post");
+//                statement.execute("CREATE TEMPORARY TABLE post LIKE counter_test_post_template");
+//                statement.execute("DROP TEMPORARY TABLE counter_test_post_template");
+//                statement.execute("CREATE TEMPORARY TABLE counter_test_comment_template LIKE comment");
+//                statement.execute("CREATE TEMPORARY TABLE comment LIKE counter_test_comment_template");
+//                statement.execute("DROP TEMPORARY TABLE counter_test_comment_template");
+//                statement.execute("CREATE TEMPORARY TABLE `user` (user_id INT PRIMARY KEY, username VARCHAR(50), avatar VARCHAR(255))");
+//            }
             var dataSource = new SingleConnectionDataSource(connection, true);
             jdbc = new JdbcTemplate(dataSource);
             requireTemporaryTables();
@@ -134,6 +136,86 @@ class CommentCounterMySqlTests {
         comments.createComment(new LoginUser(3), 12, dto());
         comments.createComment(new LoginUser(9), 12, dto());
         assertEquals(2, count(12)); assertEquals(2, commentRows()); assertEquals(4, count(13));
+    }
+
+    private CreateCommentDto replyTo(int parentId) {
+        var reply = dto();
+        reply.setParentId(parentId);
+        return reply;
+    }
+
+    private long replies(int rootId) {
+        return jdbc.queryForObject("SELECT reply_count FROM comment WHERE comment_id=?", Long.class, rootId);
+    }
+
+    @Test
+    void directAndNestedRepliesShareRootButKeepTheirOwnTargets() {
+        var root = comments.createComment(new LoginUser(300), 12, dto()).getCommentId();
+        var first = comments.createComment(new LoginUser(90), 12, replyTo(root));
+        var nested = comments.createComment(new LoginUser(90), 12, replyTo(first.getCommentId()));
+        assertEquals(root, first.getParentId());
+        assertEquals(first.getCommentId(), nested.getParentId());
+        var mapper = context.getBean(CommentMapper.class);
+        var direct = mapper.selectById(first.getCommentId());
+        var reply = mapper.selectById(nested.getCommentId());
+        assertEquals(root, direct.getRootId());
+        assertEquals(root, direct.getParentId());
+        assertEquals(300, direct.getReplyUserId());
+        assertEquals(root, reply.getRootId());
+        assertEquals(first.getCommentId(), reply.getParentId());
+        assertEquals(90, reply.getReplyUserId());
+        assertEquals(3, count(12));
+        assertEquals(3, commentRows());
+        assertEquals(2, replies(root));
+        assertEquals(0, replies(first.getCommentId()));
+
+        var page = comments.getPostComments(1, 12, null);
+        assertEquals(1, page.getTotal());
+        assertEquals(1, page.getRecords().size());
+        assertEquals(root, page.getRecords().getFirst().getCommentId());
+        assertEquals(2, page.getRecords().getFirst().getReplyCount());
+    }
+
+    private void assertRejected(int postId, int parentId) {
+        var failure = assertThrows(BusinessException.class,
+                () -> comments.createComment(new LoginUser(9), postId, replyTo(parentId)));
+        assertEquals(ErrorCode.COMMENT_NOT_FOUND, failure.getErrorCode());
+    }
+
+    @Test
+    void rejectsMissingCrossPostAndBlockedTargetsWithoutChangingCounts() {
+        int root = comments.createComment(new LoginUser(3), 12, dto()).getCommentId();
+        assertRejected(12, root + 1);
+        assertRejected(13, root);
+        jdbc.update("UPDATE comment SET status=0 WHERE comment_id=?", root);
+        assertRejected(12, root);
+        assertEquals(1, count(12));
+        assertEquals(4, count(13));
+        assertEquals(0, replies(root));
+        assertEquals(1, commentRows());
+    }
+
+    @Test
+    void rejectsReplyToActiveChildOfUnavailableRoot() {
+        int root = comments.createComment(new LoginUser(3), 12, dto()).getCommentId();
+        var first = comments.createComment(new LoginUser(9), 12, replyTo(root));
+        comments.deleteComment(new LoginUser(3), 12, root);
+        assertRejected(12, first.getCommentId());
+        assertEquals(1, count(12));
+        assertEquals(1, replies(root));
+        assertEquals(2, commentRows());
+    }
+
+    @Test
+    void failedReplyInsertRollsBackBothCounts() {
+        int root = comments.createComment(new LoginUser(3), 12, dto()).getCommentId();
+        var reply = replyTo(root);
+        reply.setContent(null);
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+                () -> comments.createComment(new LoginUser(9), 12, reply));
+        assertEquals(1, count(12));
+        assertEquals(1, commentRows());
+        assertEquals(0, replies(root));
     }
 
     @Test
@@ -263,9 +345,11 @@ class CommentCounterMySqlTests {
         @Bean SqlSessionFactory sqlSessionFactory(DataSource dataSource) throws Exception {
             var factory = new MybatisSqlSessionFactoryBean();
             var configuration = new MybatisConfiguration(); configuration.setMapUnderscoreToCamelCase(true);
+            factory.setPlugins(new MybatisPlusConfig().mybatisPlusInterceptor());
             factory.setConfiguration(configuration); factory.setDataSource(dataSource); factory.afterPropertiesSet();
             var result = factory.getObject();
             result.getConfiguration().addMapper(PostMapper.class); result.getConfiguration().addMapper(CommentMapper.class);
+            result.getConfiguration().addMapper(UserMapper.class);
             return result;
         }
         @Bean SqlSessionTemplate sqlSessionTemplate(SqlSessionFactory factory) { return new SqlSessionTemplate(factory); }
@@ -282,7 +366,7 @@ class CommentCounterMySqlTests {
                         catch (InvocationTargetException failure) { throw failure.getCause(); }
                     });
         }
-        @Bean UserMapper userMapper() { return unused(UserMapper.class); }
+        @Bean UserMapper userMapper(SqlSessionTemplate template) { return template.getMapper(UserMapper.class); }
         @Bean BarMapper barMapper() {
             return (BarMapper) Proxy.newProxyInstance(BarMapper.class.getClassLoader(), new Class<?>[]{BarMapper.class},
                     (proxy, method, args) -> {

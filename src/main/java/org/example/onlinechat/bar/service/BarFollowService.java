@@ -17,7 +17,7 @@ import java.util.List;
 
 @Service
 @RequiredArgsConstructor
-public class BarFollowService {
+public class    BarFollowService {
     private final StringRedisTemplate redis;
     private final BarFollowMapper mapper;
 
