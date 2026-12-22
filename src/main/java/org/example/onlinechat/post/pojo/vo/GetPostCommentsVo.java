@@ -12,6 +12,8 @@ public class GetPostCommentsVo {
     private Integer postId;
     private Integer authorId;
     private String content;
+    private Boolean deleted;
+    private Boolean canReply;
     private Boolean canDelete;
     private Integer replyCount;
     private LocalDateTime createTime;

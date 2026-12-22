@@ -4,7 +4,6 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.sun.xml.bind.v2.TODO;
 import lombok.RequiredArgsConstructor;
 import org.example.onlinechat.common.LoginUser;
 import org.example.onlinechat.common.exception.BusinessException;
@@ -95,7 +94,7 @@ public class CommentService {
         }
     }
 
-    private void requireReadablePost(Integer postId, Integer userId) {
+    private Post requireReadablePost(Integer postId, Integer userId) {
         Post post = postMapper.selectById(postId);
         if (post == null) {
             throw new BusinessException(ErrorCode.POST_NOT_FOUND);
@@ -106,57 +105,56 @@ public class CommentService {
         if (!canRead) {
             throw new BusinessException(ErrorCode.POST_NOT_FOUND);
         }
+        return post;
+    }
+
+    // 列表和展开回复共用同一组条件，分页总数也按此规则计算。
+    private LambdaQueryWrapper<Comment> readableRoots(Integer postId) {
+        return new LambdaQueryWrapper<Comment>()
+                .eq(Comment::getPostId, postId)
+                .isNull(Comment::getRootId)
+                .and(q -> q.eq(Comment::getStatus, 1)
+                        .or(deleted -> deleted.eq(Comment::getStatus, 2).gt(Comment::getReplyCount, 0)));
     }
 
     // 每页 20 条一级评论，每条附带最早的 3 条有效回复。
     public IPage<GetPostCommentsVo> getPostComments(Integer page, Integer postId, LoginUser loginUser) {
         validatePage(page, postId);
         Integer userId = loginUser == null ? null : loginUser.userId();
-        requireReadablePost(postId, userId);
-        LambdaQueryWrapper<Comment> wrapper = new LambdaQueryWrapper<>();
-        wrapper.select(
-                Comment::getCommentId,
-                Comment::getPostId,
-                Comment::getAuthorId,
-                Comment::getContent,
-                Comment::getCreateTime,
-                Comment::getReplyCount
-                ).eq(Comment::getPostId, postId)
-                .eq(Comment::getStatus, 1)
-                .isNull(Comment::getRootId)
-                .orderByAsc(Comment::getCreateTime, Comment::getCommentId);
+        Post post = requireReadablePost(postId, userId);
+        Page<Comment> results = commentMapper.selectPage(new Page<>(page, 20), readableRoots(postId)
+                .select(Comment::getCommentId, Comment::getPostId, Comment::getAuthorId, Comment::getContent,
+                        Comment::getCreateTime, Comment::getReplyCount, Comment::getStatus)
+                .orderByAsc(Comment::getCreateTime, Comment::getCommentId));
 
-        /*
-        * 每次先查询20页
-        * */
-        Page<Comment> results = commentMapper.selectPage(new Page<>(page, 20), wrapper);
-
-        /*
-        * 得到评论的根id--即一级评论的commentId
-        * */
         List<Comment> roots = results.getRecords();
         List<Integer> rootIds = roots.stream()
                 .filter(root -> root.getReplyCount() > 0)
                 .map(Comment::getCommentId)
                 .toList();
-
-        /*
-        * 根据根评论查询对应的二级评论信息
-        * */
         List<Comment> replies = rootIds.isEmpty() ? List.of() : commentMapper.selectReplyPreview(postId, rootIds);
-        //根据查到的二级评论信息再去查询一级和二级对应作者信息
-        Map<Integer, User> users = loadCommentUsers(roots, replies);
-
+        CommentView view = buildCommentView(post, userId, roots, replies);
         Map<Integer, List<ReplyCommentVo>> previews = replies.stream()
                 .collect(Collectors.groupingBy(Comment::getRootId,
-                        Collectors.mapping(reply -> buildReplyVo(reply, users, userId), Collectors.toList())));
+                        Collectors.mapping(reply -> buildReplyVo(reply, view), Collectors.toList())));
 
-        return results.convert(comment -> {
+        return results.convert(root -> {
             GetPostCommentsVo vo = new GetPostCommentsVo();
-            BeanUtils.copyProperties(comment, vo);
-            vo.setAuthor(buildAuthor(comment.getAuthorId(), users));
-            vo.setCanDelete(userId != null && userId.equals(comment.getAuthorId()));
-            vo.setReplies(previews.getOrDefault(comment.getCommentId(), List.of()));
+            vo.setCommentId(root.getCommentId());
+            vo.setPostId(root.getPostId());
+            vo.setReplyCount(root.getReplyCount());
+            vo.setReplies(previews.getOrDefault(root.getCommentId(), List.of()));
+            boolean deleted = view.deletedRoots().contains(root.getCommentId());
+            vo.setDeleted(deleted);
+            vo.setCanReply(view.canReply(root.getCommentId()));
+            vo.setCanDelete(!deleted && view.isAuthor(root));
+            // 占位只返回定位、计数和回复信息，不复制原文、作者和发布时间。
+            if (!deleted) {
+                vo.setContent(root.getContent());
+                vo.setCreateTime(root.getCreateTime());
+                vo.setAuthorId(root.getAuthorId());
+                vo.setAuthor(buildAuthor(root.getAuthorId(), view.users()));
+            }
             return vo;
         });
     }
@@ -167,10 +165,11 @@ public class CommentService {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "评论 ID 不正确");
         }
         Integer userId = loginUser == null ? null : loginUser.userId();
-        requireReadablePost(postId, userId);
-        Comment root = commentMapper.selectById(rootId);
-        if (root == null || !postId.equals(root.getPostId()) || root.getRootId() != null
-                || !Integer.valueOf(1).equals(root.getStatus())) {
+        Post post = requireReadablePost(postId, userId);
+        Comment root = commentMapper.selectOne(readableRoots(postId)
+                .select(Comment::getCommentId, Comment::getStatus)
+                .eq(Comment::getCommentId, rootId));
+        if (root == null) {
             throw new BusinessException(ErrorCode.COMMENT_NOT_FOUND);
         }
 
@@ -180,18 +179,41 @@ public class CommentService {
                         .eq(Comment::getRootId, rootId)
                         .eq(Comment::getStatus, 1)
                         .orderByAsc(Comment::getCreateTime, Comment::getCommentId));
-        Map<Integer, User> users = loadCommentUsers(List.of(), results.getRecords());
-        return results.convert(reply -> buildReplyVo(reply, users, userId));
+        CommentView view = buildCommentView(post, userId, List.of(root), results.getRecords());
+        return results.convert(reply -> buildReplyVo(reply, view));
     }
 
-    private Map<Integer, User> loadCommentUsers(List<Comment> roots, List<Comment> replies) {
+    private record CommentView(Integer userId, boolean publicPost, Set<Integer> deletedRoots, Map<Integer, User> users) {
+        boolean canReply(Integer rootId) {
+            return userId != null && publicPost && !deletedRoots.contains(rootId);
+        }
+
+        boolean isAuthor(Comment comment) {
+            return userId != null && userId.equals(comment.getAuthorId());
+        }
+    }
+
+    private CommentView buildCommentView(Post post, Integer userId, List<Comment> roots, List<Comment> replies) {
+        Set<Integer> deletedRoots = new HashSet<>();
         Set<Integer> userIds = new HashSet<>();
-        roots.forEach(root -> userIds.add(root.getAuthorId()));
-        replies.forEach(reply -> {
+        for (Comment root : roots) {
+            if (Integer.valueOf(2).equals(root.getStatus())) {
+                deletedRoots.add(root.getCommentId());
+            } else if (root.getAuthorId() != null) {
+                userIds.add(root.getAuthorId());
+            }
+        }
+        for (Comment reply : replies) {
             userIds.add(reply.getAuthorId());
-            userIds.add(reply.getReplyUserId());
-        });
+            if (!deletedRoots.contains(reply.getParentId())) {
+                userIds.add(reply.getReplyUserId());
+            }
+        }
         userIds.remove(null);
+        return new CommentView(userId, Integer.valueOf(1).equals(post.getStatus()), deletedRoots, loadCommentUsers(userIds));
+    }
+
+    private Map<Integer, User> loadCommentUsers(Set<Integer> userIds) {
         if (userIds.isEmpty()) {
             return Map.of();
         }
@@ -202,12 +224,16 @@ public class CommentService {
                 .collect(Collectors.toMap(User::getUserId, Function.identity()));
     }
 
-    private ReplyCommentVo buildReplyVo(Comment reply, Map<Integer, User> users, Integer userId) {
+    private ReplyCommentVo buildReplyVo(Comment reply, CommentView view) {
         ReplyCommentVo vo = new ReplyCommentVo();
         BeanUtils.copyProperties(reply, vo);
-        vo.setAuthor(buildAuthor(reply.getAuthorId(), users));
-        vo.setReplyUser(buildAuthor(reply.getReplyUserId(), users));
-        vo.setCanDelete(userId != null && userId.equals(reply.getAuthorId()));
+        vo.setAuthor(buildAuthor(reply.getAuthorId(), view.users()));
+        // 仅隐藏直接指向已删除一级评论的用户信息，保留回复之间的对话关系。
+        if (!view.deletedRoots().contains(reply.getParentId()) && reply.getReplyUserId() != null) {
+            vo.setReplyUser(buildAuthor(reply.getReplyUserId(), view.users()));
+        }
+        vo.setCanReply(view.canReply(reply.getRootId()));
+        vo.setCanDelete(view.isAuthor(reply));
         return vo;
     }
 
@@ -220,61 +246,84 @@ public class CommentService {
         return author;
     }
 
-
-
-
-
-
     @Transactional
     public void deleteComment(LoginUser loginUser, Integer postId, Integer commentId) {
-        Integer userId=loginUser==null?null:loginUser.userId();
-        if(userId==null||userId<=0||postId==null||postId<=0||commentId==null||commentId<=0){
+        Integer userId = loginUser == null ? null : loginUser.userId();
+        if (userId == null || userId <= 0 || postId == null || postId <= 0 || commentId == null || commentId <= 0) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED);
         }
         requireReadablePost(postId, userId);
-        Comment comment=commentMapper.selectById(commentId);
-        if(comment==null||!Integer.valueOf(1).equals(comment.getStatus())){
+        requireDeletableComment(commentMapper.selectById(commentId), postId, userId);
+
+        // 与创建流程一样先锁帖子，再读取评论的最新状态，避免使用等待期间过期的回复数。
+        int countRows = postMapper.decrementCommentCount(postId, userId);
+        Comment comment = commentMapper.selectForUpdate(commentId);
+        requireDeletableComment(comment, postId, userId);
+        if (countRows != 1) {
+            throw new BusinessException(ErrorCode.UPDATE_FAILED);
+        }
+        if (comment.getRootId() == null) {
+            deleteRootComment(comment);
+        } else {
+            deleteReplyComment(comment);
+        }
+    }
+
+    private void requireDeletableComment(Comment comment, Integer postId, Integer userId) {
+        if (comment == null || !Integer.valueOf(1).equals(comment.getStatus())) {
             throw new BusinessException(ErrorCode.COMMENT_NOT_FOUND);
         }
-        if(userId.equals(comment.getAuthorId())&&postId.equals(comment.getPostId())){
-            // 先写帖子、再写评论；SQL 还会按当前状态重新检查帖子可见范围。
-            int countRows = postMapper.decrementCommentCount(postId, userId);
-            if (Integer.valueOf(0).equals(comment.getReplyCount())) {
-                int rows=commentMapper.delete(new LambdaQueryWrapper<Comment>()
-                        .eq(Comment::getCommentId, commentId)
-                        .eq(Comment::getPostId, postId)
-                        .eq(Comment::getAuthorId, userId)
-                        .eq(Comment::getStatus, 1)
-                        .isNull(Comment::getRootId)
-                        .eq(Comment::getReplyCount, 0));
-
-                if(rows==0){
-                    throw new BusinessException(ErrorCode.COMMENT_NOT_FOUND);
-                }
-                if(rows!=1){
-                    throw new BusinessException(ErrorCode.INTERNAL_ERROR);
-                }
-            } else {
-                int rows = commentMapper.update(null, new LambdaUpdateWrapper<Comment>()
-                        .eq(Comment::getCommentId, commentId)
-                        .eq(Comment::getPostId, postId)
-                        .eq(Comment::getAuthorId, userId)
-                        .eq(Comment::getStatus, 1)
-                        .isNull(Comment::getRootId)
-                        .gt(Comment::getReplyCount, 0)
-                        .set(Comment::getStatus, 2));
-                if (rows != 1) {
-                    throw new BusinessException(ErrorCode.UPDATE_FAILED);
-                }
-            }
-            // 即使计数未更新也检查实际删除结果：并发已删除返回404，其他不一致回滚。
-            if (countRows != 1) {
-                throw new BusinessException(ErrorCode.UPDATE_FAILED);
-            }
-        }
-        else{
+        if (!postId.equals(comment.getPostId()) || !userId.equals(comment.getAuthorId())) {
             throw new BusinessException(ErrorCode.NO_PERMISSION);
         }
+    }
 
+    private void deleteRootComment(Comment root) {
+        if (root.getReplyCount() == 0) {
+            deleteActiveComment(root);
+            return;
+        }
+        // 仍有回复时保留根记录，供其他用户查看和删除自己的回复。
+        int rows = commentMapper.update(null, new LambdaUpdateWrapper<Comment>()
+                .eq(Comment::getCommentId, root.getCommentId())
+                .eq(Comment::getPostId, root.getPostId())
+                .eq(Comment::getAuthorId, root.getAuthorId())
+                .eq(Comment::getStatus, 1)
+                .isNull(Comment::getRootId)
+                .gt(Comment::getReplyCount, 0)
+                .set(Comment::getStatus, 2));
+        if (rows != 1) {
+            throw new BusinessException(ErrorCode.UPDATE_FAILED);
+        }
+    }
+
+    private void deleteReplyComment(Comment reply) {
+        deleteActiveComment(reply);
+        if (commentMapper.decrementReplyCount(reply.getRootId(), reply.getPostId()) != 1) {
+            throw new BusinessException(ErrorCode.UPDATE_FAILED);
+        }
+        // 最后一条回复删除后才清理占位。一级评论此前已扣过帖子计数。
+        commentMapper.delete(new LambdaQueryWrapper<Comment>()
+                .eq(Comment::getCommentId, reply.getRootId())
+                .eq(Comment::getPostId, reply.getPostId())
+                .isNull(Comment::getRootId)
+                .eq(Comment::getStatus, 2)
+                .eq(Comment::getReplyCount, 0));
+    }
+
+    private void deleteActiveComment(Comment comment) {
+        LambdaQueryWrapper<Comment> wrapper = new LambdaQueryWrapper<Comment>()
+                .eq(Comment::getCommentId, comment.getCommentId())
+                .eq(Comment::getPostId, comment.getPostId())
+                .eq(Comment::getAuthorId, comment.getAuthorId())
+                .eq(Comment::getStatus, 1);
+        if (comment.getRootId() == null) {
+            wrapper.isNull(Comment::getRootId).eq(Comment::getReplyCount, 0);
+        } else {
+            wrapper.eq(Comment::getRootId, comment.getRootId());
+        }
+        if (commentMapper.delete(wrapper) != 1) {
+            throw new BusinessException(ErrorCode.COMMENT_NOT_FOUND);
+        }
     }
 }

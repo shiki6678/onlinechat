@@ -296,6 +296,75 @@ class CommentCounterMySqlTests {
     }
 
     @Test
+    void deletedRootHidesOriginalFieldsAndDirectTargetButPreservesDiscussion() {
+        var owner = new LoginUser(3);
+        var responder = new LoginUser(9);
+        int root = comments.createComment(owner, 12, dto()).getCommentId();
+        int first = comments.createComment(responder, 12, replyTo(root)).getCommentId();
+        int nested = comments.createComment(owner, 12, replyTo(first)).getCommentId();
+        comments.deleteComment(owner, 12, root);
+
+        var page = comments.getPostComments(1, 12, owner);
+        assertEquals(1, page.getTotal());
+        var placeholder = page.getRecords().getFirst();
+        assertEquals(root, placeholder.getCommentId());
+        assertTrue(placeholder.getDeleted());
+        assertNull(placeholder.getContent());
+        assertNull(placeholder.getAuthorId());
+        assertNull(placeholder.getAuthor());
+        assertNull(placeholder.getCreateTime());
+        assertFalse(placeholder.getCanDelete());
+        assertFalse(placeholder.getCanReply());
+        assertEquals(2, placeholder.getReplyCount());
+
+        var replies = comments.getReplies(1, 12, root, owner).getRecords();
+        assertEquals(placeholder.getReplies(), replies);
+        assertNull(replies.getFirst().getReplyUser());
+        assertFalse(replies.getFirst().getCanDelete());
+        assertEquals(9, replies.getLast().getReplyUser().getUserId());
+        assertTrue(replies.getLast().getCanDelete());
+        assertTrue(replies.stream().noneMatch(reply -> reply.getCanReply()));
+        assertEquals(2, comments.getReplies(1, 12, root, null).getTotal());
+
+        comments.deleteComment(owner, 12, nested);
+        comments.deleteComment(responder, 12, first);
+        assertEquals(0, comments.getPostComments(1, 12, null).getTotal());
+        assertEquals(ErrorCode.COMMENT_NOT_FOUND, assertThrows(BusinessException.class,
+                () -> comments.getReplies(1, 12, root, null)).getErrorCode());
+    }
+
+    @Test
+    void blockedRootsAndEmptyPlaceholdersAreExcludedFromBothQueries() {
+        jdbc.update("""
+                INSERT INTO comment(comment_id,post_id,author_id,content,reply_count,status) VALUES
+                (101,12,3,'blocked',1,0),(102,12,3,'empty',0,2),(103,13,3,'other post',1,2)
+                """);
+        assertEquals(0, comments.getPostComments(1, 12, null).getTotal());
+        for (int root : new int[]{101, 102, 103}) {
+            assertEquals(ErrorCode.COMMENT_NOT_FOUND, assertThrows(BusinessException.class,
+                    () -> comments.getReplies(1, 12, root, null)).getErrorCode());
+        }
+    }
+
+    @Test
+    void replyPermissionMatchesPostVisibilityAndLoginForBothLevels() {
+        var owner = new LoginUser(3);
+        int root = comments.createComment(owner, 12, dto()).getCommentId();
+        comments.createComment(owner, 12, replyTo(root));
+        var normal = comments.getPostComments(1, 12, owner).getRecords().getFirst();
+        assertFalse(normal.getDeleted());
+        assertTrue(normal.getCanReply());
+        assertTrue(normal.getReplies().getFirst().getCanReply());
+        assertFalse(comments.getPostComments(1, 12, null).getRecords().getFirst().getCanReply());
+        assertFalse(comments.getReplies(1, 12, root, null).getRecords().getFirst().getCanReply());
+        jdbc.update("UPDATE post SET status=2 WHERE post_id=12");
+        var hidden = comments.getPostComments(1, 12, owner).getRecords().getFirst();
+        assertFalse(hidden.getCanReply());
+        assertTrue(hidden.getCanDelete());
+        assertFalse(comments.getReplies(1, 12, root, owner).getRecords().getFirst().getCanReply());
+    }
+
+    @Test
     void rejectsReplyToActiveChildOfUnavailableRoot() {
         int root = comments.createComment(new LoginUser(3), 12, dto()).getCommentId();
         var first = comments.createComment(new LoginUser(9), 12, replyTo(root));
@@ -341,6 +410,75 @@ class CommentCounterMySqlTests {
         assertEquals(0, commentRows()); assertEquals(0, count(12));
         var failure = assertThrows(BusinessException.class, () -> comments.deleteComment(new LoginUser(3), 12, created.getCommentId()));
         assertEquals(ErrorCode.COMMENT_NOT_FOUND, failure.getErrorCode()); assertEquals(0, count(12));
+    }
+
+    @Test
+    void deletingIntermediateReplyPreservesLaterRepliesAndActiveRoot() {
+        int root = comments.createComment(new LoginUser(3), 12, dto()).getCommentId();
+        int first = comments.createComment(new LoginUser(9), 12, replyTo(root)).getCommentId();
+        int nested = comments.createComment(new LoginUser(8), 12, replyTo(first)).getCommentId();
+
+        comments.deleteComment(new LoginUser(9), 12, first);
+        assertEquals(2, count(12));
+        assertEquals(1, replies(root));
+        var remaining = comments.getReplies(1, 12, root, null).getRecords();
+        assertEquals(1, remaining.size());
+        assertEquals(nested, remaining.getFirst().getCommentId());
+        assertEquals(9, remaining.getFirst().getReplyUser().getUserId());
+        assertEquals(ErrorCode.COMMENT_NOT_FOUND, assertThrows(BusinessException.class,
+                () -> comments.deleteComment(new LoginUser(9), 12, first)).getErrorCode());
+        assertEquals(2, count(12));
+        assertEquals(1, replies(root));
+
+        comments.deleteComment(new LoginUser(8), 12, nested);
+        assertEquals(1, count(12));
+        assertEquals(0, replies(root));
+        assertEquals(1, commentRows());
+    }
+
+    @Test
+    void lastReplyCleansDeletedRootWithoutDoubleDecrement() {
+        int root = comments.createComment(new LoginUser(3), 12, dto()).getCommentId();
+        int first = comments.createComment(new LoginUser(9), 12, replyTo(root)).getCommentId();
+        int second = comments.createComment(new LoginUser(8), 12, replyTo(root)).getCommentId();
+        int other = comments.createComment(new LoginUser(9), 12, dto()).getCommentId();
+        comments.deleteComment(new LoginUser(3), 12, root);
+        assertEquals(2, jdbc.queryForObject("SELECT status FROM comment WHERE comment_id=?", Integer.class, root));
+        assertEquals(2, replies(root));
+        assertEquals(3, count(12));
+        comments.deleteComment(new LoginUser(9), 12, first);
+        assertEquals(1, replies(root));
+        assertEquals(2, count(12));
+        comments.deleteComment(new LoginUser(8), 12, second);
+        assertEquals(1, count(12));
+        assertEquals(1, commentRows());
+        assertEquals(0, replies(other));
+    }
+
+    @Test
+    void replyDeletionRequiresOwnerAndMatchingPost() {
+        int root = comments.createComment(new LoginUser(3), 12, dto()).getCommentId();
+        int child = comments.createComment(new LoginUser(9), 12, replyTo(root)).getCommentId();
+        assertEquals(ErrorCode.NO_PERMISSION, assertThrows(BusinessException.class,
+                () -> comments.deleteComment(new LoginUser(3), 12, child)).getErrorCode());
+        assertEquals(ErrorCode.NO_PERMISSION, assertThrows(BusinessException.class,
+                () -> comments.deleteComment(new LoginUser(9), 13, child)).getErrorCode());
+        assertEquals(2, count(12));
+        assertEquals(4, count(13));
+        assertEquals(1, replies(root));
+        assertEquals(2, commentRows());
+    }
+
+    @Test
+    void failedReplyDecrementRestoresDeletedReplyAndPostCount() {
+        int root = comments.createComment(new LoginUser(3), 12, dto()).getCommentId();
+        int child = comments.createComment(new LoginUser(9), 12, replyTo(root)).getCommentId();
+        jdbc.update("UPDATE comment SET reply_count=0 WHERE comment_id=?", root);
+        assertEquals(ErrorCode.UPDATE_FAILED, assertThrows(BusinessException.class,
+                () -> comments.deleteComment(new LoginUser(9), 12, child)).getErrorCode());
+        assertEquals(2, count(12));
+        assertEquals(2, commentRows());
+        assertEquals(0, replies(root));
     }
 
     @Test

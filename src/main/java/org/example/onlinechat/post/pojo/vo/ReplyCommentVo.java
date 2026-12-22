@@ -12,6 +12,7 @@ public class ReplyCommentVo {
     private String content;
     private LocalDateTime createTime;
     private Boolean canDelete;
+    private Boolean canReply;
 
     // 回复作者
     private PostAuthorVo author;

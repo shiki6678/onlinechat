@@ -19,6 +19,19 @@ public interface CommentMapper extends BaseMapper<Comment> {
     int incrementReplyCount(@Param("rootId") Integer rootId, @Param("postId") Integer postId);
 
     @Select("""
+            SELECT comment_id, post_id, author_id, root_id, reply_count, status
+            FROM comment WHERE comment_id = #{commentId} FOR UPDATE
+            """)
+    Comment selectForUpdate(@Param("commentId") Integer commentId);
+
+    @Update("""
+            UPDATE comment SET reply_count = reply_count - 1
+            WHERE comment_id = #{rootId} AND post_id = #{postId}
+              AND root_id IS NULL AND status IN (1, 2) AND reply_count > 0
+            """)
+    int decrementReplyCount(@Param("rootId") Integer rootId, @Param("postId") Integer postId);
+
+    @Select("""
             <script>
             
             SELECT comment_id, root_id, parent_id, author_id, reply_user_id, content, create_time#查询二级评论
