@@ -183,7 +183,8 @@ public class CommentService {
         return results.convert(reply -> buildReplyVo(reply, view));
     }
 
-    private record CommentView(Integer userId, boolean publicPost, Set<Integer> deletedRoots, Map<Integer, User> users) {
+    private record CommentView(Integer userId, boolean publicPost, Set<Integer> deletedRoots,
+                               Map<Integer, User> users) {
         boolean canReply(Integer rootId) {
             return userId != null && publicPost && !deletedRoots.contains(rootId);
         }
