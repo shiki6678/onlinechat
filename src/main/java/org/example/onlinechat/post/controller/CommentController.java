@@ -26,6 +26,14 @@ public class CommentController {
                                  @AuthenticationPrincipal LoginUser loginUser){
         return Result.success(commentService.getPostComments(page,postId,loginUser));
     }
+    @GetMapping("/{rootId}/replies")
+    public Result getReplies(@RequestParam(defaultValue = "1") Integer page,
+                             @PathVariable Integer postId,
+                             @PathVariable Integer rootId,
+                             @AuthenticationPrincipal LoginUser loginUser) {
+        return Result.success(commentService.getReplies(page, postId, rootId, loginUser));
+    }
+
     @DeleteMapping("/{commentId}")
     public Result deleteComment(@AuthenticationPrincipal LoginUser loginUser,
                                 @PathVariable Integer postId,

@@ -3,6 +3,8 @@ package org.example.onlinechat.post.pojo.vo;
 import lombok.Data;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 @Data
 public class GetPostCommentsVo {
@@ -14,4 +16,6 @@ public class GetPostCommentsVo {
     private Integer replyCount;
     private LocalDateTime createTime;
     private PostAuthorVo author;
+    // 前三条二级评论预览
+    private List<ReplyCommentVo> replies = new ArrayList<>();
 }

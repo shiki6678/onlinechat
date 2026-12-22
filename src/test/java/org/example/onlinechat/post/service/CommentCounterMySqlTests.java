@@ -62,16 +62,16 @@ class CommentCounterMySqlTests {
         connection = DriverManager.getConnection(environment.resolveRequiredPlaceholders(config.getProperty("spring.datasource.url")), auth);
         try {
             // 同名临时表仅在这条连接内遮蔽业务表，关闭连接自动销毁；不复制业务数据。
-//            try (var statement = connection.createStatement()) {
-//                // MySQL 不允许目标和 LIKE 来源同名，先经独立临时模板复制结构。
-//                statement.execute("CREATE TEMPORARY TABLE counter_test_post_template LIKE post");
-//                statement.execute("CREATE TEMPORARY TABLE post LIKE counter_test_post_template");
-//                statement.execute("DROP TEMPORARY TABLE counter_test_post_template");
-//                statement.execute("CREATE TEMPORARY TABLE counter_test_comment_template LIKE comment");
-//                statement.execute("CREATE TEMPORARY TABLE comment LIKE counter_test_comment_template");
-//                statement.execute("DROP TEMPORARY TABLE counter_test_comment_template");
-//                statement.execute("CREATE TEMPORARY TABLE `user` (user_id INT PRIMARY KEY, username VARCHAR(50), avatar VARCHAR(255))");
-//            }
+            try (var statement = connection.createStatement()) {
+                // MySQL 不允许目标和 LIKE 来源同名，先经独立临时模板复制结构。
+                statement.execute("CREATE TEMPORARY TABLE counter_test_post_template LIKE post");
+                statement.execute("CREATE TEMPORARY TABLE post LIKE counter_test_post_template");
+                statement.execute("DROP TEMPORARY TABLE counter_test_post_template");
+                statement.execute("CREATE TEMPORARY TABLE counter_test_comment_template LIKE comment");
+                statement.execute("CREATE TEMPORARY TABLE comment LIKE counter_test_comment_template");
+                statement.execute("DROP TEMPORARY TABLE counter_test_comment_template");
+                statement.execute("CREATE TEMPORARY TABLE `user` (user_id INT PRIMARY KEY, username VARCHAR(50), avatar VARCHAR(255))");
+            }
             var dataSource = new SingleConnectionDataSource(connection, true);
             jdbc = new JdbcTemplate(dataSource);
             requireTemporaryTables();
@@ -88,7 +88,7 @@ class CommentCounterMySqlTests {
     }
 
     private static void requireTemporaryTables() {
-        for (String table : new String[]{"post", "comment"}) {
+        for (String table : new String[]{"post", "comment", "user"}) {
             var ddl = jdbc.queryForMap("SHOW CREATE TABLE `" + table + "`").get("Create Table");
             assertTrue(String.valueOf(ddl).contains("CREATE TEMPORARY TABLE"), "Refuse to write a persistent table");
         }
@@ -98,6 +98,7 @@ class CommentCounterMySqlTests {
     void reset() {
         failCommentDelete = false; missCommentDelete = false;
         requireTemporaryTables();
+        jdbc.update("DELETE FROM `user`");
         jdbc.update("DELETE FROM comment"); jdbc.update("DELETE FROM post");
         jdbc.update("INSERT INTO post(post_id,bar_id,author_id,title,content,status,`count`) VALUES(12,7,3,'test','test',1,0),(13,7,9,'other','other',1,4)");
     }
@@ -174,6 +175,105 @@ class CommentCounterMySqlTests {
         assertEquals(1, page.getRecords().size());
         assertEquals(root, page.getRecords().getFirst().getCommentId());
         assertEquals(2, page.getRecords().getFirst().getReplyCount());
+    }
+
+    @Test
+    void previewsLimitEachRootIndependentlyAndResolveBothUsers() {
+        jdbc.update("INSERT INTO `user` (user_id, username) VALUES (80,'alice'),(90,'bob'),(91,'carol')");
+        jdbc.update("""
+                INSERT INTO comment(comment_id,post_id,author_id,content,reply_count) VALUES
+                (101,12,80,'first',4),(102,12,80,'second',1),(103,12,80,'empty',0)
+                """);
+        jdbc.update("""
+                INSERT INTO comment(comment_id,post_id,author_id,root_id,parent_id,reply_user_id,content,status,create_time)
+                VALUES (201,12,90,101,101,80,'blocked',0,'2024-01-01'),
+                       (202,12,90,101,101,80,'first',1,'2024-01-02'),
+                       (203,12,91,101,202,90,'nested',1,'2024-01-02'),
+                       (204,12,90,101,101,80,'fourth',1,'2024-01-04'),
+                       (205,12,90,101,101,80,'third',1,'2024-01-03'),
+                       (206,12,92,102,102,80,'other root',1,'2024-01-05'),
+                       (207,13,90,101,101,80,'other post',1,'2024-01-01')
+                """);
+        var page = comments.getPostComments(1, 12, new LoginUser(91));
+        assertEquals(3, page.getTotal());
+        var roots = page.getRecords();
+        assertEquals(4, roots.getFirst().getReplyCount());
+        var replies = roots.getFirst().getReplies();
+        assertEquals(java.util.List.of(202, 203, 205), replies.stream().map(r -> r.getCommentId()).toList());
+        assertEquals("alice", replies.getFirst().getReplyUser().getUsername());
+        assertFalse(replies.getFirst().getCanDelete());
+        assertEquals(202, replies.get(1).getParentId());
+        assertEquals("carol", replies.get(1).getAuthor().getUsername());
+        assertEquals("bob", replies.get(1).getReplyUser().getUsername());
+        assertTrue(replies.get(1).getCanDelete());
+        assertEquals(1, roots.get(1).getReplies().size());
+        assertEquals(206, roots.get(1).getReplies().getFirst().getCommentId());
+        assertEquals("未知用户", roots.get(1).getReplies().getFirst().getAuthor().getUsername());
+        assertTrue(roots.get(2).getReplies().isEmpty());
+        var expanded = comments.getReplies(1, 12, 101, new LoginUser(91));
+        assertEquals(4, expanded.getTotal());
+        assertEquals(replies, expanded.getRecords().subList(0, 3));
+        assertEquals(204, expanded.getRecords().getLast().getCommentId());
+        assertTrue(comments.getReplies(1, 12, 103, null).getRecords().isEmpty());
+        assertFalse(comments.getPostComments(1, 12, null).getRecords().getFirst().getReplies().get(1).getCanDelete());
+    }
+
+    @Test
+    void emptyPageAndRootsWithoutRepliesNeedNoPreviewQuery() {
+        assertTrue(comments.getPostComments(1, 12, null).getRecords().isEmpty());
+        comments.createComment(new LoginUser(3), 12, dto());
+        assertTrue(comments.getPostComments(1, 12, null).getRecords().getFirst().getReplies().isEmpty());
+    }
+
+    @Test
+    void repliesUseStablePagesWhenCreationTimesMatch() {
+        int root = comments.createComment(new LoginUser(3), 12, dto()).getCommentId();
+        for (int i = 0; i < 21; i++) {
+            comments.createComment(new LoginUser(9), 12, replyTo(root));
+        }
+        jdbc.update("UPDATE comment SET create_time='2024-01-01' WHERE root_id=?", root);
+        var first = comments.getReplies(1, 12, root, null);
+        var second = comments.getReplies(2, 12, root, new LoginUser(9));
+        assertEquals(21, first.getTotal());
+        assertEquals(20, first.getRecords().size());
+        assertEquals(2, second.getCurrent());
+        assertEquals(1, second.getRecords().size());
+        assertTrue(first.getRecords().getLast().getCommentId() < second.getRecords().getFirst().getCommentId());
+        assertFalse(first.getRecords().getFirst().getCanDelete());
+        assertTrue(second.getRecords().getFirst().getCanDelete());
+        assertTrue(comments.getReplies(3, 12, root, null).getRecords().isEmpty());
+    }
+
+    @Test
+    void repliesRequireValidPageAndVisibleRootInSamePost() {
+        int root = comments.createComment(new LoginUser(3), 12, dto()).getCommentId();
+        int child = comments.createComment(new LoginUser(9), 12, replyTo(root)).getCommentId();
+        assertEquals(ErrorCode.VALIDATION_FAILED, assertThrows(BusinessException.class,
+                () -> comments.getReplies(0, 12, root, null)).getErrorCode());
+        assertEquals(ErrorCode.VALIDATION_FAILED, assertThrows(BusinessException.class,
+                () -> comments.getReplies(1, 12, 0, null)).getErrorCode());
+        assertEquals(ErrorCode.COMMENT_NOT_FOUND, assertThrows(BusinessException.class,
+                () -> comments.getReplies(1, 13, root, null)).getErrorCode());
+        assertEquals(ErrorCode.COMMENT_NOT_FOUND, assertThrows(BusinessException.class,
+                () -> comments.getReplies(1, 12, child, null)).getErrorCode());
+        jdbc.update("UPDATE comment SET status=0 WHERE comment_id=?", root);
+        assertEquals(ErrorCode.COMMENT_NOT_FOUND, assertThrows(BusinessException.class,
+                () -> comments.getReplies(1, 12, root, null)).getErrorCode());
+    }
+
+    @Test
+    void repliesRespectHiddenAndBlockedPosts() {
+        int root = comments.createComment(new LoginUser(9), 12, dto()).getCommentId();
+        comments.createComment(new LoginUser(9), 12, replyTo(root));
+        jdbc.update("UPDATE post SET status=2 WHERE post_id=12");
+        assertEquals(1, comments.getReplies(1, 12, root, new LoginUser(3)).getTotal());
+        assertEquals(ErrorCode.POST_NOT_FOUND, assertThrows(BusinessException.class,
+                () -> comments.getReplies(1, 12, root, null)).getErrorCode());
+        assertEquals(ErrorCode.POST_NOT_FOUND, assertThrows(BusinessException.class,
+                () -> comments.getReplies(1, 12, root, new LoginUser(9))).getErrorCode());
+        jdbc.update("UPDATE post SET status=0 WHERE post_id=12");
+        assertEquals(ErrorCode.POST_NOT_FOUND, assertThrows(BusinessException.class,
+                () -> comments.getReplies(1, 12, root, new LoginUser(3))).getErrorCode());
     }
 
     private void assertRejected(int postId, int parentId) {

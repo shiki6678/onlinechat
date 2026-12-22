@@ -114,7 +114,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET,"/").permitAll()
                         .requestMatchers(HttpMethod.GET, "/user/profile", "/user/likes", "/user/friends", "/user/following", "/user/followers", "/user/{targetId}/follow").authenticated()
                         .requestMatchers(HttpMethod.GET, "/user/{userId}", "/user/{userId}/posts").permitAll()
-                        .requestMatchers(HttpMethod.GET,"/post/{postId}/comment").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/post/{postId}/comment",
+                                "/post/{postId}/comment/{rootId}/replies").permitAll()
 
                         .anyRequest().authenticated()
                 )
