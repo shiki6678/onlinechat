@@ -5,6 +5,7 @@ import org.example.onlinechat.common.LoginUser;
 import org.example.onlinechat.common.RedisCommonString;
 import org.example.onlinechat.common.exception.BusinessException;
 import org.example.onlinechat.common.exception.ErrorCode;
+import org.example.onlinechat.notification.service.NotificationService;
 import org.example.onlinechat.post.mapper.PostLikeMapper;
 import org.example.onlinechat.post.mapper.PostMapper;
 import org.example.onlinechat.post.pojo.entity.PostLike;
@@ -23,6 +24,7 @@ public class PostLikeService {
     private final PostLikeMapper postLikeMapper;
     private final PostMapper postMapper;
     private final TransactionTemplate transactionTemplate;
+    private final NotificationService notificationService;
 
     private static final DefaultRedisScript<List> POST_LIKE_SCRIPT = new DefaultRedisScript<>();
     static {
@@ -76,8 +78,18 @@ public class PostLikeService {
             if (!Integer.valueOf(1).equals(postMapper.readStatusForShare(postId))) {
                 throw new BusinessException(ErrorCode.POST_STATE_CONFLICT);
             }
-        } else if (postMapper.updateLikeCount(postId, dbDelta) != 1) {
+            return;
+        }
+        if (postMapper.updateLikeCount(postId, dbDelta) != 1) {
             throw new BusinessException(ErrorCode.POST_STATE_CONFLICT);
+        }
+        // 重试落库时 Lua 的 delta 可能为 0，按 MySQL 实际的 0 → 1 变化发送通知。
+        if (dbDelta == 1) {
+            Integer authorId = postMapper.findAuthorId(postId);
+            if (authorId == null) {
+                throw new BusinessException(ErrorCode.POST_NOT_FOUND);
+            }
+            notificationService.notifyPostLike(userId, authorId, postId, version);
         }
     }
 }

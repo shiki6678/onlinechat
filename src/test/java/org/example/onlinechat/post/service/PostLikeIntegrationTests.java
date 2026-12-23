@@ -7,6 +7,8 @@ import org.example.onlinechat.bar.mapper.BarMapper;
 import org.example.onlinechat.post.mapper.CommentMapper;
 import org.example.onlinechat.user.mapper.UserMapper;
 import org.example.onlinechat.common.exception.BusinessException;
+import org.example.onlinechat.notification.mapper.NotificationMapper;
+import org.example.onlinechat.notification.service.NotificationService;
 import org.example.onlinechat.post.mapper.PostLikeMapper;
 import org.example.onlinechat.post.mapper.PostMapper;
 import org.junit.jupiter.api.*;
@@ -15,6 +17,7 @@ import org.mybatis.spring.SqlSessionTemplate;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.serializer.StringRedisSerializer;
@@ -55,7 +58,7 @@ class PostLikeIntegrationTests {
                 env.getRequiredProperty("spring.datasource.username"), env.getProperty("spring.datasource.password", ""));
         var source = new SingleConnectionDataSource(connection, true);
         db = new JdbcTemplate(source);
-        for (String table : List.of("post", "post_like")) {
+        for (String table : List.of("post", "post_like", "notifications")) {
             db.execute("CREATE TEMPORARY TABLE like_test_template LIKE " + table);
             db.execute("CREATE TEMPORARY TABLE " + table + " LIKE like_test_template");
             db.execute("DROP TEMPORARY TABLE like_test_template");
@@ -74,6 +77,7 @@ class PostLikeIntegrationTests {
         bean.afterPropertiesSet();
         config.addMapper(PostMapper.class);
         config.addMapper(PostLikeMapper.class);
+        config.addMapper(NotificationMapper.class);
         var session = new SqlSessionTemplate(bean.getObject());
         likeMapper = session.getMapper(PostLikeMapper.class);
         factory = new LettuceConnectionFactory("localhost", 6379);
@@ -83,8 +87,9 @@ class PostLikeIntegrationTests {
         redis.setKeySerializer(new StringRedisSerializer() {
             @Override public byte[] serialize(String key) { return super.serialize(prefix + key); }
         });
-        service = new PostLikeService(redis, session.getMapper(PostLikeMapper.class),
-                session.getMapper(PostMapper.class), new TransactionTemplate(new DataSourceTransactionManager(source)));
+        service = new PostLikeService(redis, likeMapper, session.getMapper(PostMapper.class),
+                new TransactionTemplate(new DataSourceTransactionManager(source)),
+                new NotificationService(session.getMapper(NotificationMapper.class)));
         posts = new PostService(session.getMapper(PostMapper.class), mock(BarMapper.class),
                 mock(UserMapper.class), mock(CommentMapper.class), session.getMapper(PostLikeMapper.class));
         var bars = mock(BarMapper.class);
@@ -94,6 +99,7 @@ class PostLikeIntegrationTests {
 
     @BeforeEach
     void reset() {
+        db.update("DELETE FROM notifications");
         db.update("DELETE FROM post_like");
         db.update("DELETE FROM post");
         db.update("INSERT INTO post(post_id,bar_id,author_id,title,content) VALUES(12,7,3,'test','test')");
@@ -146,6 +152,65 @@ class PostLikeIntegrationTests {
         assertEquals(count, db.queryForObject("SELECT like_count FROM post", Integer.class));
     }
 
+    private List<String> notificationKeys() {
+        return db.queryForList("SELECT event_key FROM notifications ORDER BY notification_id", String.class);
+    }
+
+    @Test
+    void notifiesOnlyForNewLikesAndKeepsReadStateOnRetryAndCancellation() {
+        db.update("UPDATE post SET author_id=4");
+        service.postLike(USER, 12, 0);
+        assertTrue(notificationKeys().isEmpty());
+        service.postLike(USER, 12, 1);
+        assertEquals(List.of("LIKE:3:12:1"), notificationKeys());
+        assertEquals(1, db.queryForObject("""
+                SELECT COUNT(*) FROM notifications WHERE sender_id=3 AND receiver_id=4
+                  AND type=3 AND post_id=12 AND comment_id IS NULL AND root_id IS NULL AND is_read=0
+                """, Integer.class));
+        db.update("UPDATE notifications SET is_read=1, read_time=NOW(3)");
+        var original = db.queryForMap("SELECT * FROM notifications");
+        service.postLike(USER, 12, 1);
+        service.postLike(USER, 12, 0);
+        assertEquals(original, db.queryForMap("SELECT * FROM notifications"));
+        service.postLike(USER, 12, 1);
+        check(1, 3, 1);
+        assertEquals(List.of("LIKE:3:12:1", "LIKE:3:12:3"), notificationKeys());
+    }
+
+    @Test
+    void advancingVersionWithoutChangingPersistedLikeDoesNotNotifyAgain() {
+        db.update("UPDATE post SET author_id=4");
+        service.postLike(USER, 12, 1);
+        // 模拟取消版本 2 尚未落库，再点赞的版本 3 先到达数据库。
+        redis.opsForSet().remove(KEYS.get(0), "3");
+        redis.opsForHash().put(KEYS.get(2), "3", "2");
+        service.postLike(USER, 12, 1);
+        check(1, 3, 1);
+        assertEquals(List.of("LIKE:3:12:1"), notificationKeys());
+    }
+
+    @Test
+    void notificationFailureRollsBackMysqlAndSameRedisVersionCanRetry() {
+        db.update("UPDATE post SET author_id=4");
+        db.execute("ALTER TABLE notifications ADD CONSTRAINT chk_test_like_failure CHECK (type <> 3)");
+        try {
+            var failure = assertThrows(DataAccessException.class, () -> service.postLike(USER, 12, 1));
+            assertTrue(failure.getMostSpecificCause().getMessage().contains("chk_test_like_failure"),
+                    failure::getMessage);
+            assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM post_like", Integer.class));
+            assertEquals(0, db.queryForObject("SELECT like_count FROM post", Integer.class));
+            assertTrue(notificationKeys().isEmpty());
+            assertTrue(redis.opsForSet().isMember(KEYS.get(0), "3"));
+            assertEquals("1", redis.opsForHash().get(KEYS.get(2), "3"));
+        } finally {
+            db.execute("ALTER TABLE notifications DROP CHECK chk_test_like_failure");
+        }
+        service.postLike(USER, 12, 1);
+        service.postLike(USER, 12, 1);
+        check(1, 1, 1);
+        assertEquals(List.of("LIKE:3:12:1"), notificationKeys());
+    }
+
     @Test
     void detailReflectsPersistedLikeAndCancellation() {
         assertFalse(posts.getPostDetail(12, USER).getLiked());
@@ -174,8 +239,10 @@ class PostLikeIntegrationTests {
         service.postLike(USER, 12, 1);
         assertNotNull(redis.opsForZSet().score("like:posts:{3}", "12"));
         check(1, 1, 1);
+        assertTrue(notificationKeys().isEmpty());
         service.postLike(new LoginUser(4), 12, 1);
         check(1, 1, 2);
+        assertEquals(List.of("LIKE:4:12:1"), notificationKeys());
         service.postLike(USER, 12, 0);
         service.postLike(USER, 12, 0);
         assertNull(redis.opsForZSet().score("like:posts:{3}", "12"));
@@ -188,9 +255,11 @@ class PostLikeIntegrationTests {
 
     @Test
     void olderVersionCannotOverwriteDatabase() {
+        db.update("UPDATE post SET author_id=4");
         db.update("INSERT INTO post_like(post_id,user_id,status,version) VALUES(12,3,0,2)");
         service.postLike(USER, 12, 1);
         check(0, 2, 0);
+        assertTrue(notificationKeys().isEmpty());
     }
 
     @Test
