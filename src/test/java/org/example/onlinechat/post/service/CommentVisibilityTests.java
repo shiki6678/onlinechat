@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.example.onlinechat.common.LoginUser;
+import org.example.onlinechat.notification.service.NotificationService;
 import org.example.onlinechat.post.mapper.CommentMapper;
 import org.example.onlinechat.post.mapper.PostMapper;
 import org.example.onlinechat.post.pojo.entity.Comment;
@@ -27,7 +28,7 @@ class CommentVisibilityTests {
         var posts = mock(PostMapper.class);
         var comments = mock(CommentMapper.class);
         var users = mock(UserMapper.class);
-        var service = new CommentService(comments, posts, users);
+        var service = new CommentService(comments, posts, users, mock(NotificationService.class));
         var post = new Post();
         post.setStatus(1);
         when(posts.selectById(12)).thenReturn(post);

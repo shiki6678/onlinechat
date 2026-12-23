@@ -9,6 +9,7 @@ import org.example.onlinechat.common.LoginUser;
 import org.example.onlinechat.common.exception.BusinessException;
 import org.example.onlinechat.common.exception.ErrorCode;
 import org.example.onlinechat.config.DefaultAvatarUtils;
+import org.example.onlinechat.notification.service.NotificationService;
 import org.example.onlinechat.post.mapper.CommentMapper;
 import org.example.onlinechat.post.mapper.PostMapper;
 import org.example.onlinechat.post.pojo.dto.CreateCommentDto;
@@ -39,7 +40,7 @@ public class CommentService {
     private final CommentMapper commentMapper;
     private final PostMapper postMapper;
     private final UserMapper userMapper;
-
+    private final NotificationService notificationService;
     @Transactional
     public CreateCommentVo createComment(LoginUser loginUser,
                                          Integer postId,
@@ -64,11 +65,11 @@ public class CommentService {
         if (commentMapper.insert(comment) != 1) {
             throw new BusinessException(ErrorCode.CREATE_FAILED);
         }
+        sendCommentNotification(comment);
         CreateCommentVo vo = new CreateCommentVo();
         BeanUtils.copyProperties(comment, vo);
         return vo;
     }
-
     private void fillReplyInfo(Comment comment, Integer parentId) {
         Comment target = commentMapper.selectById(parentId);
         if (target == null || !comment.getPostId().equals(target.getPostId())
@@ -84,6 +85,30 @@ public class CommentService {
         comment.setParentId(parentId);
         comment.setReplyUserId(target.getAuthorId());
     }
+
+    private void sendCommentNotification(Comment comment) {
+        if (comment.getRootId() == null) {
+            Integer postAuthorId = postMapper.findAuthorId(comment.getPostId());
+            if (postAuthorId == null) {
+                throw new BusinessException(ErrorCode.POST_NOT_FOUND);
+            }
+            notificationService.notifyPostComment(comment.getAuthorId(), postAuthorId,
+                    comment.getPostId(), comment.getCommentId());
+            return;
+        }
+        notificationService.notifyCommentReply(comment.getAuthorId(), comment.getReplyUserId(),
+                comment.getPostId(), comment.getCommentId(), comment.getRootId());
+    }
+
+
+
+
+
+
+
+
+
+
 
     private void validatePage(Integer page, Integer postId) {
         if (postId == null || postId <= 0) {
@@ -247,6 +272,18 @@ public class CommentService {
         return author;
     }
 
+
+
+
+
+
+
+
+
+
+
+
+
     @Transactional
     public void deleteComment(LoginUser loginUser, Integer postId, Integer commentId) {
         Integer userId = loginUser == null ? null : loginUser.userId();
@@ -327,4 +364,5 @@ public class CommentService {
             throw new BusinessException(ErrorCode.COMMENT_NOT_FOUND);
         }
     }
+
 }

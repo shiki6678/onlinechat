@@ -9,6 +9,8 @@ import org.example.onlinechat.bar.pojo.entity.Bar;
 import org.example.onlinechat.common.LoginUser;
 import org.example.onlinechat.common.exception.BusinessException;
 import org.example.onlinechat.common.exception.ErrorCode;
+import org.example.onlinechat.notification.mapper.NotificationMapper;
+import org.example.onlinechat.notification.service.NotificationService;
 import org.example.onlinechat.post.mapper.CommentMapper;
 import org.example.onlinechat.post.mapper.PostLikeMapper;
 import org.example.onlinechat.post.mapper.PostMapper;
@@ -22,6 +24,7 @@ import org.springframework.beans.factory.config.YamlPropertiesFactoryBean;
 import org.springframework.context.annotation.*;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.io.FileSystemResource;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
@@ -70,6 +73,11 @@ class CommentCounterMySqlTests {
                 statement.execute("CREATE TEMPORARY TABLE counter_test_comment_template LIKE comment");
                 statement.execute("CREATE TEMPORARY TABLE comment LIKE counter_test_comment_template");
                 statement.execute("DROP TEMPORARY TABLE counter_test_comment_template");
+                statement.execute("CREATE TEMPORARY TABLE counter_test_notification_template LIKE notifications");
+                statement.execute("CREATE TEMPORARY TABLE notifications LIKE counter_test_notification_template");
+                statement.execute("DROP TEMPORARY TABLE counter_test_notification_template");
+                // 仅在临时表拒绝指定发送者，让真实通知 INSERT 失败，其他用户仍可正常写入。
+                statement.execute("ALTER TABLE notifications ADD CONSTRAINT chk_test_notification_failure CHECK (sender_id <> 987654)");
                 statement.execute("CREATE TEMPORARY TABLE `user` (user_id INT PRIMARY KEY, username VARCHAR(50), avatar VARCHAR(255))");
             }
             var dataSource = new SingleConnectionDataSource(connection, true);
@@ -88,7 +96,7 @@ class CommentCounterMySqlTests {
     }
 
     private static void requireTemporaryTables() {
-        for (String table : new String[]{"post", "comment", "user"}) {
+        for (String table : new String[]{"post", "comment", "user", "notifications"}) {
             var ddl = jdbc.queryForMap("SHOW CREATE TABLE `" + table + "`").get("Create Table");
             assertTrue(String.valueOf(ddl).contains("CREATE TEMPORARY TABLE"), "Refuse to write a persistent table");
         }
@@ -98,6 +106,7 @@ class CommentCounterMySqlTests {
     void reset() {
         failCommentDelete = false; missCommentDelete = false;
         requireTemporaryTables();
+        jdbc.update("DELETE FROM notifications");
         jdbc.update("DELETE FROM `user`");
         jdbc.update("DELETE FROM comment"); jdbc.update("DELETE FROM post");
         jdbc.update("INSERT INTO post(post_id,bar_id,author_id,title,content,status,`count`) VALUES(12,7,3,'test','test',1,0),(13,7,9,'other','other',1,4)");
@@ -147,6 +156,68 @@ class CommentCounterMySqlTests {
 
     private long replies(int rootId) {
         return jdbc.queryForObject("SELECT reply_count FROM comment WHERE comment_id=?", Long.class, rootId);
+    }
+
+    private int notificationCount() {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM notifications", Integer.class);
+    }
+
+    private void assertNotification(int sender, int receiver, int commentId, Integer rootId) {
+        String key = (rootId == null ? "COMMENT:" : "REPLY:") + commentId;
+        assertEquals(1, jdbc.queryForObject("""
+                SELECT COUNT(*) FROM notifications
+                WHERE sender_id=? AND receiver_id=? AND type=? AND post_id=12
+                  AND comment_id=? AND root_id <=> ? AND event_key=? AND is_read=0
+                """, Integer.class, sender, receiver, rootId == null ? 1 : 2, commentId, rootId, key));
+    }
+
+    @Test
+    void notifiesPostAuthorThenOnlyTheDirectReplyTarget() {
+        int root = comments.createComment(new LoginUser(300), 12, dto()).getCommentId();
+        int direct = comments.createComment(new LoginUser(400), 12, replyTo(root)).getCommentId();
+        int nested = comments.createComment(new LoginUser(3), 12, replyTo(direct)).getCommentId();
+        assertEquals(3, notificationCount());
+        assertNotification(300, 3, root, null);
+        assertNotification(400, 300, direct, root);
+        assertNotification(3, 400, nested, root);
+    }
+
+    @Test
+    void selfCommentsAndSelfRepliesCommitWithoutNotifications() {
+        int root = comments.createComment(new LoginUser(3), 12, dto()).getCommentId();
+        comments.createComment(new LoginUser(3), 12, replyTo(root));
+        assertEquals(0, notificationCount());
+        assertEquals(2, commentRows());
+        assertEquals(2, count(12));
+        assertEquals(1, replies(root));
+    }
+
+    private void assertNotificationInsertFails(CreateCommentDto request) {
+        var failure = assertThrows(DataAccessException.class,
+                () -> comments.createComment(new LoginUser(987654), 12, request));
+        assertTrue(failure.getMostSpecificCause().getMessage().contains("chk_test_notification_failure"),
+                failure::getMessage);
+    }
+
+    @Test
+    void failedNotificationRollsBackRootInsertAndPostCount() {
+        assertNotificationInsertFails(dto());
+        assertEquals(0, commentRows());
+        assertEquals(0, count(12));
+        assertEquals(0, notificationCount());
+    }
+
+    @Test
+    void failedNotificationRollsBackNestedReplyAndBothCountsButKeepsEarlierRows() {
+        int root = comments.createComment(new LoginUser(300), 12, dto()).getCommentId();
+        int direct = comments.createComment(new LoginUser(400), 12, replyTo(root)).getCommentId();
+        assertNotificationInsertFails(replyTo(direct));
+        assertEquals(2, commentRows());
+        assertEquals(2, count(12));
+        assertEquals(1, replies(root));
+        assertEquals(2, notificationCount());
+        assertNotification(300, 3, root, null);
+        assertNotification(400, 300, direct, root);
     }
 
     @Test
@@ -588,6 +659,7 @@ class CommentCounterMySqlTests {
             var result = factory.getObject();
             result.getConfiguration().addMapper(PostMapper.class); result.getConfiguration().addMapper(CommentMapper.class);
             result.getConfiguration().addMapper(UserMapper.class);
+            result.getConfiguration().addMapper(NotificationMapper.class);
             return result;
         }
         @Bean SqlSessionTemplate sqlSessionTemplate(SqlSessionFactory factory) { return new SqlSessionTemplate(factory); }
@@ -612,7 +684,13 @@ class CommentCounterMySqlTests {
                         throw new UnsupportedOperationException(method.getName());
                     });
         }
-        @Bean CommentService commentService(CommentMapper comments, PostMapper posts, UserMapper users) { return new CommentService(comments, posts, users); }
+        @Bean NotificationService notificationService(SqlSessionTemplate template) {
+            return new NotificationService(template.getMapper(NotificationMapper.class));
+        }
+        @Bean CommentService commentService(CommentMapper comments, PostMapper posts, UserMapper users,
+                                            NotificationService notifications) {
+            return new CommentService(comments, posts, users, notifications);
+        }
         @Bean PostService postService(PostMapper posts, BarMapper bars, UserMapper users, CommentMapper comments) {
             return new PostService(posts, bars, users, comments, unused(PostLikeMapper.class));
         }
