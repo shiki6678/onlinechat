@@ -21,19 +21,11 @@ CREATE TABLE `notifications` (
   -- 主键与索引
   PRIMARY KEY (`notification_id`),
   UNIQUE KEY `uk_event_key` (`event_key`) COMMENT '唯一业务事件标识索引，用于幂等控制',
-  KEY `idx_receiver_is_read_create` (`receiver_id`, `is_read`, `create_time`) COMMENT '用户通知列表查询索引'
-  KEY `idx_receiver_time`
-    (`receiver_id`, `create_time`, `notification_id`),
+  KEY `idx_receiver_is_read_create` (`receiver_id`, `is_read`, `create_time`) COMMENT '用户通知列表查询索引',
+  KEY `idx_receiver_time` (`receiver_id`, `create_time`, `notification_id`),
 
-KEY `idx_receiver_read`
-    (`receiver_id`, `is_read`),
-
-CONSTRAINT `chk_is_read`
-    CHECK (`is_read` IN (0, 1)),
-
-CONSTRAINT `chk_receiver_sender`
-    CHECK (`receiver_id` <> `sender_id`),
-
-CONSTRAINT `chk_type`
-    CHECK (`type` IN (1, 2, 3, 4))
+  -- 业务约束
+  CONSTRAINT `chk_is_read` CHECK (`is_read` IN (0, 1)),
+  CONSTRAINT `chk_receiver_sender` CHECK (`receiver_id` <> `sender_id`),
+  CONSTRAINT `chk_type` CHECK (`type` IN (1, 2, 3, 4))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='用户通知表';
