@@ -7,6 +7,8 @@ import com.baomidou.mybatisplus.extension.plugins.inner.PaginationInnerIntercept
 import com.baomidou.mybatisplus.annotation.DbType;
 import org.example.onlinechat.common.LoginUser;
 import org.example.onlinechat.common.exception.BusinessException;
+import org.example.onlinechat.notification.mapper.NotificationMapper;
+import org.example.onlinechat.notification.service.NotificationService;
 import org.example.onlinechat.user.mapper.*;
 import org.example.onlinechat.user.service.FollowService;
 import org.junit.jupiter.api.*;
@@ -15,11 +17,14 @@ import org.mybatis.spring.SqlSessionTemplate;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.serializer.StringRedisSerializer;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
+import org.springframework.transaction.support.TransactionTemplate;
 import java.sql.*;
 import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -44,7 +49,7 @@ class FollowIntegrationTests {
                 env.getRequiredProperty("spring.datasource.username"), env.getProperty("spring.datasource.password", ""));
         var source = new SingleConnectionDataSource(connection, true);
         db = new JdbcTemplate(source);
-        for (String table : List.of("user", "user_follow")) {
+        for (String table : List.of("user", "user_follow", "notifications")) {
             db.execute("CREATE TEMPORARY TABLE follow_template LIKE " + table);
             db.execute("CREATE TEMPORARY TABLE " + table + " LIKE follow_template");
             db.execute("DROP TEMPORARY TABLE follow_template");
@@ -55,6 +60,7 @@ class FollowIntegrationTests {
         var pagination = new MybatisPlusInterceptor(); pagination.addInnerInterceptor(new PaginationInnerInterceptor(DbType.MYSQL));
         bean.setPlugins(pagination); bean.afterPropertiesSet();
         config.addMapper(FollowMapper.class); config.addMapper(UserMapper.class);
+        config.addMapper(NotificationMapper.class);
         var session = new SqlSessionTemplate(bean.getObject()); mapper = session.getMapper(FollowMapper.class);
         factory = new LettuceConnectionFactory("localhost", 6379); factory.afterPropertiesSet();
         redis = new StringRedisTemplate(factory);
@@ -62,9 +68,12 @@ class FollowIntegrationTests {
         redis.setKeySerializer(new StringRedisSerializer() {
             @Override public byte[] serialize(String key) { return super.serialize(prefix + key); }
         });
-        service = new FollowService(redis, mapper, session.getMapper(UserMapper.class));
+        service = new FollowService(redis, mapper, session.getMapper(UserMapper.class),
+                new TransactionTemplate(new DataSourceTransactionManager(source)),
+                new NotificationService(session.getMapper(NotificationMapper.class)));
     }
     @BeforeEach void reset() {
+        db.update("DELETE FROM notifications");
         redis.delete(KEYS); db.update("DELETE FROM user_follow"); db.update("DELETE FROM user");
         db.update("INSERT INTO user(user_id,email,username,password,avatar,status) VALUES(3,'a@example.invalid','A','test','',1),(4,'b@example.invalid','B','test','',1)");
     }
@@ -73,6 +82,72 @@ class FollowIntegrationTests {
         if (connection != null) connection.close();
         if (factory != null) factory.destroy();
     }
+
+    private List<String> notificationKeys() {
+        return db.queryForList("SELECT event_key FROM notifications ORDER BY notification_id", String.class);
+    }
+
+    @Test void notifiesOnlyOnNewFollowsAndPreservesReadState() {
+        service.setFollow(4, 0, A);
+        assertTrue(notificationKeys().isEmpty());
+        service.setFollow(4, 1, A);
+        assertEquals(List.of("FOLLOW:3:4:1"), notificationKeys());
+        assertEquals(1, db.queryForObject("""
+                SELECT COUNT(*) FROM notifications WHERE sender_id=3 AND receiver_id=4 AND type=4
+                AND post_id IS NULL AND comment_id IS NULL AND root_id IS NULL AND is_read=0
+                """, Integer.class));
+        db.update("UPDATE notifications SET is_read=1, read_time=NOW(3)");
+        var original = db.queryForMap("SELECT * FROM notifications");
+        service.setFollow(4, 1, A);
+        service.setFollow(4, 0, A);
+        service.setFollow(4, 0, A);
+        assertEquals(original, db.queryForMap("SELECT * FROM notifications"));
+        service.setFollow(4, 1, A);
+        service.setFollow(3, 1, B);
+        assertEquals(List.of("FOLLOW:3:4:1", "FOLLOW:3:4:3", "FOLLOW:4:3:1"), notificationKeys());
+    }
+
+    @Test void lateFollowCannotNotifyAfterNewerCancellation() {
+        mapper.upsert(3, 4, 0, 2);
+        service.setFollow(4, 1, A);
+        assertFalse(mapper.follows(3, 4));
+        assertEquals(2L, db.queryForObject("SELECT version FROM user_follow", Long.class));
+        assertTrue(notificationKeys().isEmpty());
+    }
+
+    @Test void newerVersionWithoutPersistedStatusChangeDoesNotNotifyAgain() {
+        service.setFollow(4, 1, A);
+        // 模拟版本 2 的取关只到达 Redis，版本 3 的重新关注先落库。
+        redis.opsForSet().remove("following:{3}", "4");
+        redis.opsForSet().remove("followers:{4}", "3");
+        redis.opsForHash().put("follow:ver:{3}", "4", "2");
+        service.setFollow(4, 1, A);
+        assertTrue(mapper.follows(3, 4));
+        assertEquals(3L, db.queryForObject("SELECT version FROM user_follow", Long.class));
+        assertEquals(List.of("FOLLOW:3:4:1"), notificationKeys());
+    }
+
+    @Test void failedNotificationRollsBackFollowAndRetryUsesSameRedisVersion() {
+        db.execute("ALTER TABLE notifications ADD CONSTRAINT chk_test_follow_failure CHECK (type <> 4)");
+        try {
+            var failure = assertThrows(DataAccessException.class, () -> service.setFollow(4, 1, A));
+            assertTrue(failure.getMostSpecificCause().getMessage().contains("chk_test_follow_failure"),
+                    failure::getMessage);
+            assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM user_follow", Integer.class));
+            assertTrue(notificationKeys().isEmpty());
+            assertTrue(redis.opsForSet().isMember("following:{3}", "4"));
+            assertTrue(redis.opsForSet().isMember("followers:{4}", "3"));
+            assertEquals("1", redis.opsForHash().get("follow:ver:{3}", "4"));
+        } finally {
+            db.execute("ALTER TABLE notifications DROP CHECK chk_test_follow_failure");
+        }
+        service.setFollow(4, 1, A);
+        service.setFollow(4, 1, A);
+        assertTrue(mapper.follows(3, 4));
+        assertEquals(1L, db.queryForObject("SELECT version FROM user_follow", Long.class));
+        assertEquals(List.of("FOLLOW:3:4:1"), notificationKeys());
+    }
+
     @Test void followUnfollowAndMutualFriends() {
         service.setFollow(4, 1, A); service.setFollow(4, 1, A);
         assertTrue(service.state(4, A).following());
@@ -124,6 +199,7 @@ class FollowIntegrationTests {
         service.setFollow(4, 1, A);
         assertTrue(mapper.follows(3, 4));
         assertEquals(1L, db.queryForObject("SELECT version FROM user_follow", Long.class));
+        assertEquals(List.of("FOLLOW:3:4:1"), notificationKeys());
     }
     @Test void friendListFiltersStaleCacheAndDisabledUsers() {
         service.setFollow(4, 1, A); service.setFollow(3, 1, B);

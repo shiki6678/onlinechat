@@ -16,6 +16,14 @@ public interface FollowMapper {
                @Param("status") Integer status, @Param("version") long version);
 
     @Select("""
+        SELECT status FROM user_follow
+        WHERE user_id = #{userId} AND target_user_id = #{targetId} AND version < #{version}
+        FOR UPDATE
+        """)
+    Integer findOlderStatusForUpdate(@Param("userId") Integer userId, @Param("targetId") Integer targetId,
+                                     @Param("version") long version);
+
+    @Select("""
         SELECT EXISTS (SELECT 1 FROM user_follow
           WHERE user_id=#{userId} AND target_user_id=#{targetId} AND status=1)
         """)

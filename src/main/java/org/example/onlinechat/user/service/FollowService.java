@@ -9,6 +9,7 @@ import org.example.onlinechat.common.RedisCommonString;
 import org.example.onlinechat.common.exception.BusinessException;
 import org.example.onlinechat.common.exception.ErrorCode;
 import org.example.onlinechat.config.DefaultAvatarUtils;
+import org.example.onlinechat.notification.service.NotificationService;
 import org.example.onlinechat.user.mapper.FollowMapper;
 import org.example.onlinechat.user.mapper.UserMapper;
 import org.example.onlinechat.user.pojo.entity.User;
@@ -20,6 +21,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import java.util.List;
 
 @Service
@@ -29,6 +31,8 @@ public class FollowService {
     private final StringRedisTemplate redis;
     private final FollowMapper follows;
     private final UserMapper users;
+    private final TransactionTemplate transactionTemplate;
+    private final NotificationService notificationService;
     private static final DefaultRedisScript<List> SCRIPT = new DefaultRedisScript<>();
     static {
         SCRIPT.setLocation(new ClassPathResource("followUser.lua"));
@@ -61,12 +65,30 @@ public class FollowService {
         List<?> result = redis.execute(SCRIPT, keys, Integer.toString(userId), targetId.toString(), status.toString());
         if (result == null || result.size() != 2 || !(result.get(0) instanceof Long delta) ||
                 !(result.get(1) instanceof Long version) || version < 0 ||
-                (delta != 0 && delta != 2 * status - 1) || (delta != 0 && version == 0)) {
+                (delta != 0 && delta != 2 * status - 1) || (version == 0 && (delta != 0 || status != 0))) {
             throw new BusinessException(ErrorCode.UPDATE_FAILED);
         }
-        // 每次均为一条写入SQL；未关注记录也能保存更高版本，防止迟到的首次关注重新生效。
-        follows.upsert(userId, targetId, status, version);
+        if (status == 0) {
+            // 保留取关版本，防止迟到的关注请求重新生效。
+            follows.upsert(userId, targetId, 0, version);
+            return;
+        }
+        transactionTemplate.executeWithoutResult(tx -> syncFollow(userId, targetId, version));
     }
+
+    private void syncFollow(int userId, int targetId, long version) {
+        // 首次关注也要先锁定唯一关系行。版本 0 不会覆盖已有记录。
+        follows.upsert(userId, targetId, 0, 0);
+        Integer previous = follows.findOlderStatusForUpdate(userId, targetId, version);
+        if (previous == null) return; // 相同或更高版本已落库
+
+        follows.upsert(userId, targetId, 1, version);
+        // Redis 重试时 delta 可能为 0，按数据库实际状态变化发送通知。
+        if (previous == 0) {
+            notificationService.notifyUserFollow(userId, targetId, version);
+        }
+    }
+
     @Transactional(readOnly = true)
     public FollowStateVo state(Integer targetId, LoginUser viewer) {
         target(targetId);
