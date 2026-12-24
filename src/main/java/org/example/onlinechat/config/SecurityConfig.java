@@ -116,7 +116,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/user/{userId}", "/user/{userId}/posts").permitAll()
                         .requestMatchers(HttpMethod.GET, "/post/{postId}/comment",
                                 "/post/{postId}/comment/{rootId}/replies").permitAll()
-
+                        .requestMatchers("/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated()
                 )
 

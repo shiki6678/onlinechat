@@ -22,6 +22,7 @@ public class User {
     private Integer age;
     private Integer status;
     private String bio;
+    private Integer role;
     private LocalDateTime createTime;
     private LocalDateTime lastLogin;
 }

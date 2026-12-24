@@ -7,4 +7,5 @@ public class CurrentUserVo {
     private Integer userId;
     private String username;
     private String avatar;
+    private Integer role;
 }

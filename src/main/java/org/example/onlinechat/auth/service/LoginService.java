@@ -16,6 +16,7 @@ import org.example.onlinechat.user.pojo.entity.User;
 
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -25,6 +26,7 @@ import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -64,12 +66,12 @@ public class LoginService {
             throw new BusinessException(ErrorCode.INVALID_CREDENTIALS);
         }
 
-        // 0屏蔽、1正常、2预删除：仅1允许登录
+        // 0屏蔽、1正常：仅1允许登录
         if (!Integer.valueOf(1).equals(user.getStatus())) {
             throw new BusinessException(ErrorCode.NO_PERMISSION);
         }
 
-        return new LoginUser(user.getUserId());
+        return new LoginUser(user.getUserId(),user.getRole());
     }
 
 
@@ -80,20 +82,29 @@ public class LoginService {
         }
 
         User user = loginMapper.selectCurrentUserById(loginUser.userId());
-        if (user == null || !Integer.valueOf(1).equals(user.getStatus())) {
-            // 账号已不存在或不可用，清除当前身份并注销会话。
+
+
+        if (user == null
+                || !Integer.valueOf(1).equals(user.getStatus())
+                || loginUser.role() == null
+                || !loginUser.role().equals(user.getRole())) {
             SecurityContextHolder.clearContext();
             HttpSession session = request.getSession(false);
+
             if (session != null) {
                 session.invalidate();
             }
+
             return null;
         }
+
+
 
         CurrentUserVo vo = new CurrentUserVo();
         vo.setUserId(user.getUserId());
         vo.setUsername(user.getUsername());
         vo.setAvatar(user.getAvatar());
+        vo.setRole(user.getRole());
         return vo;
     }
 
@@ -115,7 +126,7 @@ public class LoginService {
                 UsernamePasswordAuthenticationToken.authenticated(
                         loginUser,
                         null,
-                        List.of(new SimpleGrantedAuthority("ROLE_USER"))
+                        buildAuthorities(loginUser.role())
                 );
 
         try {
@@ -143,6 +154,19 @@ public class LoginService {
         }
     }
 
+    private List<GrantedAuthority> buildAuthorities(Integer role) {
+        List<GrantedAuthority> authorities = new ArrayList<>();
+
+        // 所有登录用户均拥有普通用户权限
+        authorities.add(new SimpleGrantedAuthority("ROLE_USER"));
+
+        // 平台管理员额外拥有管理员权限
+        if (Integer.valueOf(1).equals(role)) {
+            authorities.add(new SimpleGrantedAuthority("ROLE_ADMIN"));
+        }
+
+        return authorities;
+    }
 
 
 
