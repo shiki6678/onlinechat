@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 import org.example.onlinechat.user.pojo.entity.User;
 
 
@@ -23,5 +24,11 @@ public interface LoginMapper extends BaseMapper<User> {
     WHERE user_id = #{userId}
     """)
     User selectCurrentUserById(@Param("userId") Integer userId);
+
+    @Update("""
+            UPDATE user SET last_login = CURRENT_TIMESTAMP
+            WHERE user_id = #{userId} AND status = 1
+            """)
+    int updateLastLogin(@Param("userId") Integer userId);
 
 }

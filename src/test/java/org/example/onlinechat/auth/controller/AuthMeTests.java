@@ -23,6 +23,8 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -131,6 +133,7 @@ class AuthMeTests {
         var saved = (SecurityContext) session.getAttribute(
                 HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
         assertEquals(new LoginUser(3, 0), saved.getAuthentication().getPrincipal());
+        verify(loginMapper).updateLastLogin(3);
         mvc.perform(get("/admin/probe").session(session)).andExpect(status().isForbidden());
     }
 
@@ -148,6 +151,7 @@ class AuthMeTests {
         user.setUserId(userId);
         user.setRole(role);
         MockHttpSession session = login(user);
+        verify(loginMapper).updateLastLogin(userId);
         var saved = (SecurityContext) session.getAttribute(
                 HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
         var auth = saved.getAuthentication();
@@ -218,6 +222,45 @@ class AuthMeTests {
     }
 
     @Test
+    void failedSessionSaveDoesNotRecordLogin() {
+        var repository = mock(SecurityContextRepository.class);
+        doThrow(new IllegalStateException("session unavailable")).when(repository)
+                .saveContext(any(), any(), any());
+        var service = new LoginService(loginMapper, passwordEncoder,
+                mock(SessionAuthenticationStrategy.class), repository);
+        assertThrows(IllegalStateException.class, () -> service.establishSession(new LoginUser(3),
+                new MockHttpServletRequest(), new MockHttpServletResponse()));
+        verify(loginMapper, never()).updateLastLogin(anyInt());
+        assertNull(SecurityContextHolder.getContext().getAuthentication());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"1,wrong-password,401", "0,test-password,403"})
+    void rejectedLoginDoesNotRecordTime(int accountStatus, String password, int expectedStatus) throws Exception {
+        User user = activeUser();
+        user.setStatus(accountStatus);
+        user.setPassword(passwordEncoder.encode("test-password"));
+        when(loginMapper.selectByEmail(any(User.class))).thenReturn(user);
+        mvc.perform(post("/login").with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"user@example.com","password":"%s"}
+                                """.formatted(password)))
+                .andExpect(status().is(expectedStatus));
+        verify(loginMapper, never()).updateLastLogin(anyInt());
+    }
+
+    @Test
+    void failedTimestampWritePreservesAuthenticatedSession() throws Exception {
+        when(loginMapper.updateLastLogin(3)).thenThrow(new DataAccessResourceFailureException("write failed"));
+        MockHttpSession session = login(activeUser());
+        mvc.perform(get("/auth/me").session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.userId").value(3));
+        verify(loginMapper).updateLastLogin(3);
+    }
+
+    @Test
     void repeatedRequestsReadLatestDatabaseProfile() throws Exception {
         User original = activeUser();
         User updated = activeUser();
@@ -231,6 +274,7 @@ class AuthMeTests {
                 .andExpect(jsonPath("$.data.username").value("updated-name"));
 
         verify(loginMapper, times(2)).selectCurrentUserById(3);
+        verify(loginMapper, never()).updateLastLogin(anyInt());
     }
 
     @Test

@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.example.onlinechat.auth.mapper.LoginMapper;
 import org.example.onlinechat.auth.pojo.dto.LoginDto;
 import org.example.onlinechat.auth.pojo.vo.CurrentUserVo;
@@ -14,6 +15,7 @@ import org.example.onlinechat.common.exception.BusinessException;
 import org.example.onlinechat.common.exception.ErrorCode;
 import org.example.onlinechat.user.pojo.entity.User;
 
+import org.springframework.dao.DataAccessException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
@@ -30,6 +32,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class LoginService {
@@ -151,6 +154,13 @@ public class LoginService {
         } catch (RuntimeException exception) {
             SecurityContextHolder.clearContext();
             throw exception;
+        }
+
+        // 密码登录和注册自动登录共用此入口，时间写入失败不影响已建立的会话。
+        try {
+            loginMapper.updateLastLogin(loginUser.userId());
+        } catch (DataAccessException exception) {
+            log.warn("更新最后登录时间失败，userId={}", loginUser.userId(), exception);
         }
     }
 
