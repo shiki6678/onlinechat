@@ -32,9 +32,9 @@ class CommentVisibilityTests {
         var post = new Post();
         post.setStatus(1);
         when(posts.selectById(12)).thenReturn(post);
-        var deleted = new Comment(101, 12, 3, "private", 2, null, null, null, null, 1);
-        var normal = new Comment(102, 12, 3, "public", 1, null, null, null, null, 0);
-        var reply = new Comment(201, 12, 9, "reply", 1, null, 101, 101, 3, 0);
+        var deleted = new Comment(101, 12, 3, "private", 2, 1, null, null, null, null, 1);
+        var normal = new Comment(102, 12, 3, "public", 1, 1, null, null, null, null, 0);
+        var reply = new Comment(201, 12, 9, "reply", 1, 1, null, 101, 101, 3, 0);
         var author = new User();
         author.setUserId(3);
         author.setUsername("Alice");

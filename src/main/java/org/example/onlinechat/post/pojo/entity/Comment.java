@@ -19,7 +19,10 @@ public class Comment {
     private Integer postId;
     private Integer authorId;
     private String content;
+    /** 评论状态：1 正常，2 作者已删除（保留楼层占位）。 */
     private Integer status;
+    /** 管理状态：1 正常，0 已屏蔽。 */
+    private Integer moderationStatus;
     private LocalDateTime createTime;
     private Integer rootId;
     private Integer parentId;

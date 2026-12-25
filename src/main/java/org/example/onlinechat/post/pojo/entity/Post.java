@@ -19,8 +19,10 @@ public class Post {
     private Integer authorId;
     private String title;
     private String content;
-    /** 帖子状态：0 管理员屏蔽，1 正常/公开，2 隐藏；本人仅查询 1/2，非本人仅查询 1。 */
+    /** 作者设置的可见性：1 公开，2 仅作者可见。 */
     private Integer status;
+    /** 管理状态：1 正常，0 已屏蔽。 */
+    private Integer moderationStatus;
     /** 正常评论数；数据库为 INT UNSIGNED，使用 Long 接收其完整范围。 */
     @TableField("`count`")
     private Long count;
