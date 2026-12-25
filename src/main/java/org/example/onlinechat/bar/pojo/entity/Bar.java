@@ -19,4 +19,6 @@ public class Bar {
     private String barBio;
     private Integer createId;
     private LocalDateTime createTime;
+    private Integer status;
+    private LocalDateTime updateTime;
 }

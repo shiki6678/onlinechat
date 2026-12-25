@@ -148,8 +148,8 @@ class SearchControllerTests {
             assertTrue(query.getParamNameValuePairs().containsValue("%Java!%!_!!%"));
             page.setTotal(22);
             page.setRecords(java.util.List.of(
-                    new Bar(8, "Java%_!!", "/bar.png", "交流", 42, null),
-                    new Bar(7, "Java%_!", " ", null, 43, null)));
+                    new Bar(8, "Java%_!!", "/bar.png", "交流", 42, null, 1, null),
+                    new Bar(7, "Java%_!", " ", null, 43, null, 1, null)));
             return page;
         });
         mvc.perform(get("/search/bar").param("keyword", " Java%_! ").param("page", "2"))
