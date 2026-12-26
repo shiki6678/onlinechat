@@ -14,12 +14,12 @@ public interface CommentMapper extends BaseMapper<Comment> {
     @Update("""
             UPDATE comment SET reply_count = reply_count + 1
             WHERE comment_id = #{rootId} AND post_id = #{postId}
-              AND root_id IS NULL AND status = 1
+              AND root_id IS NULL AND status = 1 AND moderation_status = 1
             """)
     int incrementReplyCount(@Param("rootId") Integer rootId, @Param("postId") Integer postId);
 
     @Select("""
-            SELECT comment_id, post_id, author_id, root_id, reply_count, status
+            SELECT comment_id, post_id, author_id, root_id, reply_count, status, moderation_status
             FROM comment WHERE comment_id = #{commentId} FOR UPDATE
             """)
     Comment selectForUpdate(@Param("commentId") Integer commentId);
@@ -42,7 +42,7 @@ public interface CommentMapper extends BaseMapper<Comment> {
                            PARTITION BY root_id ORDER BY create_time, comment_id
                        ) AS rn
                 FROM comment
-                WHERE post_id = #{postId} AND status = 1 AND root_id IN
+                WHERE post_id = #{postId} AND status = 1 AND moderation_status = 1 AND root_id IN
                 <foreach collection="rootIds" item="id" open="(" separator="," close=")">
                     #{id}
                 </foreach>

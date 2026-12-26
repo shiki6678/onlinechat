@@ -22,7 +22,7 @@ public final class PostListQuery {
         return query.eq(Post::getAuthorId, authorId);
     }
 
-    static LambdaQueryWrapper<Post> readableBy(int viewerId) {
+    public static LambdaQueryWrapper<Post> readableBy(int viewerId) {
         return unblocked().and(q -> q.eq(Post::getStatus, 1)
                 .or(hidden -> hidden.eq(Post::getStatus, 2).eq(Post::getAuthorId, viewerId)));
     }

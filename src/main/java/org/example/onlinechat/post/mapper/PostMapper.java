@@ -28,10 +28,17 @@ public interface PostMapper extends BaseMapper<Post> {
             """)
     int updateLikeCount(@Param("postId") Integer postId, @Param("delta") int delta);
 
-    @Update("UPDATE post SET `count` = COALESCE(`count`, 0) + 1 WHERE post_id = #{postId} AND status = 1")
+    @Update("""
+            UPDATE post SET `count` = COALESCE(`count`, 0) + 1
+            WHERE post_id = #{postId} AND status = 1 AND moderation_status = 1
+            """)
     int incrementCommentCount(@Param("postId") Integer postId);
 
-    @Update("UPDATE post SET `count` = `count` - 1 WHERE post_id = #{postId} AND `count` > 0 " + "AND (status = 1 OR (status = 2 AND author_id = #{userId}))")
+    @Update("""
+            UPDATE post SET `count` = `count` - 1
+            WHERE post_id = #{postId} AND moderation_status = 1 AND `count` > 0
+              AND (status = 1 OR (status = 2 AND author_id = #{userId}))
+            """)
     int decrementCommentCount(@Param("postId") Integer postId, @Param("userId") Integer userId);
 
     @Select("""

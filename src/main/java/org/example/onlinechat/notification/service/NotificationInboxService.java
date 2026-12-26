@@ -7,6 +7,7 @@ import lombok.RequiredArgsConstructor;
 import org.example.onlinechat.common.LoginUser;
 import org.example.onlinechat.common.exception.BusinessException;
 import org.example.onlinechat.common.exception.ErrorCode;
+import org.example.onlinechat.common.utils.ContentVisibility;
 import org.example.onlinechat.config.DefaultAvatarUtils;
 import org.example.onlinechat.notification.mapper.NotificationMapper;
 import org.example.onlinechat.notification.pojo.entity.Notification;
@@ -16,6 +17,7 @@ import org.example.onlinechat.post.mapper.PostMapper;
 import org.example.onlinechat.post.pojo.entity.Comment;
 import org.example.onlinechat.post.pojo.entity.Post;
 import org.example.onlinechat.post.pojo.vo.PostAuthorVo;
+import org.example.onlinechat.post.service.PostListQuery;
 import org.example.onlinechat.user.mapper.UserMapper;
 import org.example.onlinechat.user.pojo.entity.User;
 import org.springframework.stereotype.Service;
@@ -102,14 +104,15 @@ public class NotificationInboxService {
                         .eq(User::getStatus, 1).in(User::getUserId, senderIds))
                         .stream().collect(Collectors.toMap(User::getUserId, Function.identity()));
         Map<Integer, Post> postMap = postIds.isEmpty() ? Map.of() :
-                posts.selectList(new LambdaQueryWrapper<Post>()
-                        .select(Post::getPostId, Post::getTitle, Post::getAuthorId, Post::getStatus)
+                posts.selectList(PostListQuery.readableBy(receiver)
+                        .select(Post::getPostId, Post::getTitle)
                         .in(Post::getPostId, postIds))
                         .stream().collect(Collectors.toMap(Post::getPostId, Function.identity()));
         Map<Integer, Comment> commentMap = commentIds.isEmpty() ? Map.of() :
                 comments.selectList(new LambdaQueryWrapper<Comment>()
                         .select(Comment::getCommentId, Comment::getPostId, Comment::getAuthorId,
-                                Comment::getRootId, Comment::getStatus, Comment::getReplyCount, Comment::getContent)
+                                Comment::getRootId, Comment::getStatus, Comment::getModerationStatus,
+                                Comment::getReplyCount, Comment::getContent)
                         .in(Comment::getCommentId, commentIds))
                         .stream().collect(Collectors.toMap(Comment::getCommentId, Function.identity()));
 
@@ -131,23 +134,20 @@ public class NotificationInboxService {
             if (USER_FOLLOW.getCode().equals(n.getType())) {
                 vo.setTargetAvailable(sender != null);
             } else if (n.getPostId() != null) {
-                fillTarget(vo, n, receiver, postMap.get(n.getPostId()), commentMap);
+                fillTarget(vo, n, postMap.get(n.getPostId()), commentMap);
             }
             return vo;
         });
     }
 
-    private void fillTarget(NotificationVo vo, Notification n, int receiver, Post post,
+    private void fillTarget(NotificationVo vo, Notification n, Post post,
                             Map<Integer, Comment> commentMap) {
         if (post == null) return;
-        boolean visible = Integer.valueOf(1).equals(post.getStatus())
-                || (Integer.valueOf(2).equals(post.getStatus()) && post.getAuthorId().equals(receiver));
-        if (!visible) return;
 
         if (!POST_LIKE.getCode().equals(n.getType())) {
             if (n.getCommentId() == null) return;
             Comment comment = commentMap.get(n.getCommentId());
-            if (comment == null || !Integer.valueOf(1).equals(comment.getStatus())
+            if (!ContentVisibility.isCommentVisible(comment)
                     || !n.getPostId().equals(comment.getPostId()) || !n.getSenderId().equals(comment.getAuthorId())
                     || !Objects.equals(n.getRootId(), comment.getRootId())) return;
             if (COMMENT_REPLY.getCode().equals(n.getType())) {
@@ -162,10 +162,9 @@ public class NotificationInboxService {
         vo.setTargetAvailable(true);
     }
 
-    // 与评论区一致，已删除的一级评论仍有有效回复时保留占位。
+    // 与评论区一致，已删除或被屏蔽的一级评论仍有有效回复时保留占位。
     private boolean readableRoot(Comment root, Integer postId) {
         return root != null && root.getRootId() == null && postId.equals(root.getPostId())
-                && (Integer.valueOf(1).equals(root.getStatus())
-                || (Integer.valueOf(2).equals(root.getStatus()) && root.getReplyCount() > 0));
+                && (ContentVisibility.isCommentVisible(root) || ContentVisibility.isRootPlaceholder(root));
     }
 }

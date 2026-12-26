@@ -258,7 +258,7 @@ class CommentCounterMySqlTests {
                 (101,12,80,'first',4),(102,12,80,'second',1),(103,12,80,'empty',0)
                 """);
         jdbc.update("""
-                INSERT INTO comment(comment_id,post_id,author_id,root_id,parent_id,reply_user_id,content,status,create_time)
+                INSERT INTO comment(comment_id,post_id,author_id,root_id,parent_id,reply_user_id,content,moderation_status,create_time)
                 VALUES (201,12,90,101,101,80,'blocked',0,'2024-01-01'),
                        (202,12,90,101,101,80,'first',1,'2024-01-02'),
                        (203,12,91,101,202,90,'nested',1,'2024-01-02'),
@@ -329,9 +329,8 @@ class CommentCounterMySqlTests {
                 () -> comments.getReplies(1, 13, root, null)).getErrorCode());
         assertEquals(ErrorCode.COMMENT_NOT_FOUND, assertThrows(BusinessException.class,
                 () -> comments.getReplies(1, 12, child, null)).getErrorCode());
-        jdbc.update("UPDATE comment SET status=0 WHERE comment_id=?", root);
-        assertEquals(ErrorCode.COMMENT_NOT_FOUND, assertThrows(BusinessException.class,
-                () -> comments.getReplies(1, 12, root, null)).getErrorCode());
+        jdbc.update("UPDATE comment SET moderation_status=0 WHERE comment_id=?", root);
+        assertEquals(child, comments.getReplies(1, 12, root, null).getRecords().getFirst().getCommentId());
     }
 
     @Test
@@ -344,7 +343,7 @@ class CommentCounterMySqlTests {
                 () -> comments.getReplies(1, 12, root, null)).getErrorCode());
         assertEquals(ErrorCode.POST_NOT_FOUND, assertThrows(BusinessException.class,
                 () -> comments.getReplies(1, 12, root, new LoginUser(9))).getErrorCode());
-        jdbc.update("UPDATE post SET status=0 WHERE post_id=12");
+        jdbc.update("UPDATE post SET moderation_status=0 WHERE post_id=12");
         assertEquals(ErrorCode.POST_NOT_FOUND, assertThrows(BusinessException.class,
                 () -> comments.getReplies(1, 12, root, new LoginUser(3))).getErrorCode());
     }
@@ -360,7 +359,7 @@ class CommentCounterMySqlTests {
         int root = comments.createComment(new LoginUser(3), 12, dto()).getCommentId();
         assertRejected(12, root + 1);
         assertRejected(13, root);
-        jdbc.update("UPDATE comment SET status=0 WHERE comment_id=?", root);
+        jdbc.update("UPDATE comment SET moderation_status=0 WHERE comment_id=?", root);
         assertRejected(12, root);
         assertEquals(1, count(12));
         assertEquals(4, count(13));
@@ -407,16 +406,98 @@ class CommentCounterMySqlTests {
     }
 
     @Test
-    void blockedRootsAndEmptyPlaceholdersAreExcludedFromBothQueries() {
+    void blockedRootsWithoutRepliesAndEmptyPlaceholdersAreExcludedFromBothQueries() {
         jdbc.update("""
-                INSERT INTO comment(comment_id,post_id,author_id,content,reply_count,status) VALUES
-                (101,12,3,'blocked',1,0),(102,12,3,'empty',0,2),(103,13,3,'other post',1,2)
+                INSERT INTO comment(comment_id,post_id,author_id,content,reply_count,status,moderation_status) VALUES
+                (101,12,3,'blocked',0,1,0),(102,12,3,'empty',0,2,1),(103,13,3,'other post',1,2,1)
                 """);
         assertEquals(0, comments.getPostComments(1, 12, null).getTotal());
         for (int root : new int[]{101, 102, 103}) {
             assertEquals(ErrorCode.COMMENT_NOT_FOUND, assertThrows(BusinessException.class,
                     () -> comments.getReplies(1, 12, root, null)).getErrorCode());
         }
+    }
+
+    @Test
+    void blockedRootIsAnonymousAndReadOnlyButReplyOwnerCanDelete() {
+        var owner = new LoginUser(3);
+        var responder = new LoginUser(9);
+        int root = comments.createComment(owner, 12, dto()).getCommentId();
+        int reply = comments.createComment(responder, 12, replyTo(root)).getCommentId();
+        jdbc.update("UPDATE comment SET moderation_status=0 WHERE comment_id=?", root);
+        jdbc.update("UPDATE post SET `count`=1 WHERE post_id=12");
+
+        var placeholder = comments.getPostComments(1, 12, owner).getRecords().getFirst();
+        assertTrue(placeholder.getDeleted());
+        assertNull(placeholder.getAuthor());
+        assertNull(placeholder.getContent());
+        assertNull(placeholder.getCreateTime());
+        assertFalse(placeholder.getCanDelete());
+        assertFalse(placeholder.getCanReply());
+        var expanded = comments.getReplies(1, 12, root, owner);
+        assertEquals(placeholder.getReplies(), expanded.getRecords());
+        assertNull(expanded.getRecords().getFirst().getReplyUser());
+        assertFalse(expanded.getRecords().getFirst().getCanReply());
+        assertRejected(12, root);
+        assertRejected(12, reply);
+        assertEquals(ErrorCode.COMMENT_NOT_FOUND, assertThrows(BusinessException.class,
+                () -> comments.deleteComment(owner, 12, root)).getErrorCode());
+        assertEquals(1, count(12));
+        assertEquals(1, replies(root));
+
+        comments.deleteComment(responder, 12, reply);
+        assertEquals(0, count(12));
+        assertEquals(0, comments.getPostComments(1, 12, owner).getTotal());
+        assertEquals(1, commentRows());
+        assertEquals(0, replies(root));
+    }
+
+    @Test
+    void blockedIntermediateReplyIsHiddenAndCannotBeTargetedOrDeleted() {
+        int root = comments.createComment(new LoginUser(3), 12, dto()).getCommentId();
+        var responder = new LoginUser(9);
+        int child = comments.createComment(responder, 12, replyTo(root)).getCommentId();
+        int nested = comments.createComment(new LoginUser(8), 12, replyTo(child)).getCommentId();
+        jdbc.update("UPDATE comment SET moderation_status=0 WHERE comment_id=?", child);
+        jdbc.update("UPDATE comment SET reply_count=1 WHERE comment_id=?", root);
+        jdbc.update("UPDATE post SET `count`=2 WHERE post_id=12");
+        var page = comments.getPostComments(1, 12, responder).getRecords().getFirst();
+        var expanded = comments.getReplies(1, 12, root, responder);
+        assertEquals(1, expanded.getTotal());
+        assertEquals(page.getReplies(), expanded.getRecords());
+        assertEquals(nested, page.getReplies().getFirst().getCommentId());
+        assertNull(page.getReplies().getFirst().getReplyUser());
+        assertRejected(12, child);
+        assertEquals(ErrorCode.COMMENT_NOT_FOUND, assertThrows(BusinessException.class,
+                () -> comments.deleteComment(responder, 12, child)).getErrorCode());
+        assertEquals(2, count(12));
+        assertEquals(1, replies(root));
+
+        comments.deleteComment(new LoginUser(3), 12, root);
+        comments.deleteComment(new LoginUser(8), 12, nested);
+        assertEquals(2, commentRows());
+        assertEquals(0, comments.getPostComments(1, 12, null).getTotal());
+    }
+
+    @Test
+    void unavailableBarRejectsReadingPostingAndDeletionWithoutChangingCounts() {
+        var owner = new LoginUser(3);
+        int root = comments.createComment(owner, 12, dto()).getCommentId();
+        for (String sql : new String[]{"UPDATE bar SET status=0 WHERE bar_id=7", "DELETE FROM bar WHERE bar_id=7"}) {
+            jdbc.update(sql);
+            assertEquals(ErrorCode.POST_NOT_FOUND, assertThrows(BusinessException.class,
+                    () -> comments.getPostComments(1, 12, owner)).getErrorCode());
+            assertEquals(ErrorCode.POST_NOT_FOUND, assertThrows(BusinessException.class,
+                    () -> comments.getReplies(1, 12, root, null)).getErrorCode());
+            assertEquals(ErrorCode.POST_NOT_FOUND, assertThrows(BusinessException.class,
+                    () -> comments.createComment(owner, 12, dto())).getErrorCode());
+            assertEquals(ErrorCode.POST_NOT_FOUND, assertThrows(BusinessException.class,
+                    () -> comments.createComment(owner, 12, replyTo(root))).getErrorCode());
+            assertEquals(ErrorCode.POST_NOT_FOUND, assertThrows(BusinessException.class,
+                    () -> comments.deleteComment(owner, 12, root)).getErrorCode());
+        }
+        assertEquals(1, count(12));
+        assertEquals(1, commentRows());
     }
 
     @Test
@@ -631,7 +712,7 @@ class CommentCounterMySqlTests {
     @Test
     void blockedPostCannotCreateOrDeleteCommentsOrChangeItsCount() {
         var created = comments.createComment(new LoginUser(3), 12, dto());
-        jdbc.update("UPDATE post SET status=0 WHERE post_id=12");
+        jdbc.update("UPDATE post SET moderation_status=0 WHERE post_id=12");
         assertThrows(BusinessException.class, () -> comments.createComment(new LoginUser(3), 12, dto()));
         assertThrows(BusinessException.class, () -> comments.deleteComment(new LoginUser(3), 12, created.getCommentId()));
         assertEquals(1, commentRows()); assertEquals(1, count(12));
@@ -640,7 +721,7 @@ class CommentCounterMySqlTests {
     @Test
     void reconciliationScriptRepairsOnlyNormalCommentCountsInTemporaryTables() {
         comments.createComment(new LoginUser(3), 12, dto());
-        jdbc.update("INSERT INTO comment(post_id,author_id,content,status,create_time) VALUES(12,3,'blocked',0,NOW())");
+        jdbc.update("INSERT INTO comment(post_id,author_id,content,moderation_status,create_time) VALUES(12,3,'blocked',0,NOW())");
         jdbc.update("UPDATE post SET `count`=0,status=2 WHERE post_id=12");
         ScriptUtils.executeSqlScript(connection, new FileSystemResource("docs/sql/2026-12-11-reconcile-post-comment-count.sql"));
         assertEquals(1, count(12)); assertEquals(0, count(13));
@@ -669,9 +750,9 @@ class CommentCounterMySqlTests {
     void atomicDecrementChecksTheCurrentPostVisibility() {
         comments.createComment(new LoginUser(3), 12, dto());
         var mapper = context.getBean(PostMapper.class);
-        jdbc.update("UPDATE post SET status=0 WHERE post_id=12");
+        jdbc.update("UPDATE post SET moderation_status=0 WHERE post_id=12");
         assertEquals(0, mapper.decrementCommentCount(12, 3));
-        jdbc.update("UPDATE post SET status=2 WHERE post_id=12");
+        jdbc.update("UPDATE post SET status=2,moderation_status=1 WHERE post_id=12");
         assertEquals(0, mapper.decrementCommentCount(12, 9));
         assertEquals(1, count(12)); assertEquals(1, commentRows());
     }
@@ -717,8 +798,8 @@ class CommentCounterMySqlTests {
             return new NotificationService(template.getMapper(NotificationMapper.class));
         }
         @Bean CommentService commentService(CommentMapper comments, PostMapper posts, UserMapper users,
-                                            NotificationService notifications) {
-            return new CommentService(comments, posts, users, notifications);
+                                            NotificationService notifications, BarMapper bars) {
+            return new CommentService(comments, posts, users, notifications, bars);
         }
         @Bean PostService postService(PostMapper posts, BarMapper bars, UserMapper users, CommentMapper comments) {
             return new PostService(posts, bars, users, comments, unused(PostLikeMapper.class));

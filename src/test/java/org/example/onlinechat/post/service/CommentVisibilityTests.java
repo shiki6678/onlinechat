@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.example.onlinechat.bar.mapper.BarMapper;
 import org.example.onlinechat.common.LoginUser;
 import org.example.onlinechat.notification.service.NotificationService;
 import org.example.onlinechat.post.mapper.CommentMapper;
@@ -23,15 +24,16 @@ class CommentVisibilityTests {
     @Test
     void mixedPageKeepsTargetHiddenEvenWhenDeletedAuthorAlsoAppearsOnAnotherRoot() {
         var assistant = new MapperBuilderAssistant(new MybatisConfiguration(), "comment-test");
+        TableInfoHelper.initTableInfo(assistant, Post.class);
         TableInfoHelper.initTableInfo(assistant, Comment.class);
         TableInfoHelper.initTableInfo(assistant, User.class);
         var posts = mock(PostMapper.class);
         var comments = mock(CommentMapper.class);
         var users = mock(UserMapper.class);
-        var service = new CommentService(comments, posts, users, mock(NotificationService.class));
+        var service = new CommentService(comments, posts, users, mock(NotificationService.class), mock(BarMapper.class));
         var post = new Post();
         post.setStatus(1);
-        when(posts.selectById(12)).thenReturn(post);
+        when(posts.selectOne(any())).thenReturn(post);
         var deleted = new Comment(101, 12, 3, "private", 2, 1, null, null, null, null, 1);
         var normal = new Comment(102, 12, 3, "public", 1, 1, null, null, null, null, 0);
         var reply = new Comment(201, 12, 9, "reply", 1, 1, null, 101, 101, 3, 0);

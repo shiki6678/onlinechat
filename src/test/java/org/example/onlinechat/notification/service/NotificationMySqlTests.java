@@ -73,7 +73,7 @@ class NotificationMySqlTests {
         service = new NotificationService(mapper);
         inbox = new NotificationInboxService(mapper, session.getMapper(UserMapper.class),
                 session.getMapper(PostMapper.class), session.getMapper(CommentMapper.class));
-        for (String table : java.util.List.of("user", "post", "comment")) {
+        for (String table : java.util.List.of("user", "post", "comment", "bar")) {
             jdbc.execute("CREATE TEMPORARY TABLE notification_template LIKE " + table);
             jdbc.execute("CREATE TEMPORARY TABLE " + table + " LIKE notification_template");
             jdbc.execute("DROP TEMPORARY TABLE notification_template");
@@ -162,6 +162,7 @@ class NotificationMySqlTests {
     void resolvesPublicFieldsAndHidesUnavailableTargets() {
         sendAll(service);
         jdbc.update("INSERT INTO user(user_id,email,username,password,status) VALUES(2,'a@example.invalid','Alice','test',1),(3,'b@example.invalid','Bob','test',1)");
+        jdbc.update("INSERT INTO bar(bar_id,bar_name,create_id,status) VALUES(7,'visible',1,1)");
         jdbc.update("INSERT INTO post(post_id,bar_id,author_id,title,content,status) VALUES(100,7,1,'title','body',1)");
         jdbc.update("""
                 INSERT INTO comment(comment_id,post_id,author_id,content,status,root_id,reply_count)
@@ -187,8 +188,20 @@ class NotificationMySqlTests {
         assertEquals(101, reply.getRootId());
         assertEquals(103, reply.getCommentId());
         assertEquals("reply", reply.getCommentContent());
-        jdbc.update("UPDATE comment SET status=0 WHERE comment_id=101");
+        jdbc.update("UPDATE comment SET status=1, moderation_status=0 WHERE comment_id=101");
+        assertNull(inbox.list(viewer, 1, "comment").getRecords().getFirst().getCommentContent());
+        assertTrue(inbox.list(other, 1, "comment").getRecords().getFirst().isTargetAvailable());
+        jdbc.update("UPDATE comment SET moderation_status=0 WHERE comment_id=103");
+        var blocked = inbox.list(other, 1, "comment").getRecords().getFirst();
+        assertFalse(blocked.isTargetAvailable());
+        assertNull(blocked.getCommentContent());
+        jdbc.update("UPDATE comment SET moderation_status=1");
+        jdbc.update("UPDATE post SET moderation_status=0");
         assertFalse(inbox.list(other, 1, "comment").getRecords().getFirst().isTargetAvailable());
+        jdbc.update("UPDATE post SET moderation_status=1");
+        jdbc.update("UPDATE bar SET status=0");
+        assertNull(inbox.list(other, 1, "comment").getRecords().getFirst().getCommentContent());
+        jdbc.update("UPDATE bar SET status=1");
         jdbc.update("UPDATE user SET status=0 WHERE user_id=3");
         var follow = inbox.list(viewer, 1, "follow").getRecords().getFirst();
         assertFalse(follow.isTargetAvailable());
