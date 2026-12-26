@@ -42,10 +42,9 @@ public class RecommendService {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED);
         }
 
-        var query = new LambdaQueryWrapper<Post>()
+        var query = PostListQuery.publicPosts()
                 .select(Post::getPostId, Post::getBarId, Post::getAuthorId, Post::getTitle,
                         Post::getCreateTime, Post::getCount, Post::getLikeCount)
-                .eq(Post::getStatus, 1)
                 .orderByDesc(hot, Post::getCount)
                 .orderByDesc(Post::getCreateTime, Post::getPostId);
         var results = postMapper.selectPage(new Page<Post>(page, PAGE_SIZE), query);

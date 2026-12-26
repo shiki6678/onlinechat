@@ -43,17 +43,11 @@ public class UserPostService {
             throw new BusinessException(ErrorCode.USER_NOT_FOUND);
         }
 
-        // 本人仅查看公开和隐藏帖子；管理员屏蔽及其他状态对所有访问者均不可见。
         boolean isSelf = loginUser != null && userId.equals(loginUser.userId());
-        LambdaQueryWrapper<Post> wrapper = new LambdaQueryWrapper<Post>()
-                .select(Post::getPostId, Post::getTitle, Post::getCreateTime, Post::getBarId, Post::getStatus, Post::getCount, Post::getLikeCount)
-                .eq(Post::getAuthorId, userId);
-        if (isSelf) {
-            wrapper.in(Post::getStatus, 1, 2);
-        } else {
-            wrapper.eq(Post::getStatus, 1);
-        }
-        wrapper.orderByDesc(Post::getCreateTime, Post::getPostId);
+        var wrapper = PostListQuery.byAuthor(userId, isSelf)
+                .select(Post::getPostId, Post::getTitle, Post::getCreateTime, Post::getBarId,
+                        Post::getStatus, Post::getCount, Post::getLikeCount)
+                .orderByDesc(Post::getCreateTime, Post::getPostId);
         Page<Post> result = postMapper.selectPage(new Page<>(page, 20), wrapper);
 
         Set<Integer> barIds = result.getRecords().stream()

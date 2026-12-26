@@ -208,10 +208,11 @@ class SearchControllerTests {
             assertEquals(1, page.getCurrent());
             assertEquals(20, page.getSize());
             String sql = query.getSqlSegment().replaceAll("#\\{[^}]+}", "?").replace(", ", ",");
-            assertEquals("(status = ? AND (content LIKE ? ESCAPE '!' OR title LIKE ? ESCAPE '!')) "
+            assertEquals("(moderation_status = ? AND EXISTS (SELECT 1 FROM bar b WHERE b.bar_id = post.bar_id AND b.status = 1) "
+                    + "AND status = ? AND (content LIKE ? ESCAPE '!' OR title LIKE ? ESCAPE '!')) "
                     + "ORDER BY create_time DESC,post_id DESC", sql);
             var values = query.getParamNameValuePairs().values();
-            assertTrue(values.contains(1));
+            assertEquals(2, values.stream().filter(Integer.valueOf(1)::equals).count());
             assertEquals(2, values.stream().filter("%A!%!_!!\\B%"::equals).count());
             return page;
         });

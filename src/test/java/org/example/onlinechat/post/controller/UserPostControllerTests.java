@@ -245,7 +245,7 @@ class UserPostControllerTests {
     }
 
     private static Object condition(LambdaQueryWrapper<Post> query, String column) {
-        var matcher = Pattern.compile(column + " = #\\{ew\\.paramNameValuePairs\\.(\\w+)\\}")
+        var matcher = Pattern.compile("\\b" + column + " = #\\{ew\\.paramNameValuePairs\\.(\\w+)\\}")
                 .matcher(query.getSqlSegment());
         return matcher.find() ? query.getParamNameValuePairs().get(matcher.group(1)) : null;
     }
@@ -288,6 +288,7 @@ class UserPostControllerTests {
                 Page<Post> page = (Page<Post>) args[0];
                 LambdaQueryWrapper<Post> query = (LambdaQueryWrapper<Post>) args[1];
                 Object authorId = condition(query, "author_id");
+                assertEquals(1, condition(query, "moderation_status"));
                 assertNotNull(authorId, "The author condition is always required");
                 Set<Object> statuses = statusConditions(query);
                 List<Post> matching = POSTS.stream()

@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
 import org.example.onlinechat.post.service.PostListLikeService;
+import org.example.onlinechat.post.service.PostListQuery;
 import org.example.onlinechat.common.LoginUser;
 import org.example.onlinechat.bar.mapper.BarMapper;
 import org.example.onlinechat.bar.pojo.entity.Bar;
@@ -88,15 +89,14 @@ public class SearchService {
 
     public IPage<GetSearchPostVo> getPostSearch(String keyword, Integer page, LoginUser loginUser) {
         String pattern = buildSearchPattern(keyword, page);
-        LambdaQueryWrapper<Post> wrapper = new LambdaQueryWrapper<>();
-        wrapper.select(
+        var wrapper = PostListQuery.publicPosts()
+                .select(
                         Post::getPostId,
                         Post::getBarId,
                         Post::getAuthorId,
                         Post::getTitle,
                         Post::getCreateTime,
                         Post::getCount, Post::getLikeCount)
-                .eq(Post::getStatus, 1)
                 .and(query -> query.apply("content LIKE {0} ESCAPE '!'", pattern)
                         .or()
                         .apply("title LIKE {0} ESCAPE '!'", pattern))

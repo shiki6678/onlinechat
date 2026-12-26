@@ -58,13 +58,14 @@ class PostLikeIntegrationTests {
                 env.getRequiredProperty("spring.datasource.username"), env.getProperty("spring.datasource.password", ""));
         var source = new SingleConnectionDataSource(connection, true);
         db = new JdbcTemplate(source);
-        for (String table : List.of("post", "post_like", "notifications")) {
+        for (String table : List.of("post", "post_like", "notifications", "bar")) {
             db.execute("CREATE TEMPORARY TABLE like_test_template LIKE " + table);
             db.execute("CREATE TEMPORARY TABLE " + table + " LIKE like_test_template");
             db.execute("DROP TEMPORARY TABLE like_test_template");
             assertTrue(db.queryForMap("SHOW CREATE TABLE " + table).get("Create Table")
                     .toString().contains("CREATE TEMPORARY TABLE"));
         }
+        db.update("INSERT INTO bar(bar_id,bar_name,create_id,status) VALUES(7,'visible',3,1),(8,'blocked',3,0)");
         var config = new MybatisConfiguration();
         config.setMapUnderscoreToCamelCase(true);
         var bean = new MybatisSqlSessionFactoryBean();
@@ -121,12 +122,37 @@ class PostLikeIntegrationTests {
     }
 
     @Test
+    void likedPostsRespectBarAndPostBlocksEvenForOwnHiddenPosts() {
+        db.update("""
+                INSERT INTO post(post_id,bar_id,author_id,title,content,status,moderation_status) VALUES
+                (13,7,3,'blocked','test',2,0),
+                (14,8,3,'hidden','test',2,1),
+                (15,8,3,'public','test',1,1),
+                (16,9,3,'missing','test',1,1)
+                """);
+        for (int id = 12; id <= 16; id++) {
+            db.update("INSERT INTO post_like(post_id,user_id,status,version) VALUES(?,3,1,1)", id);
+            redis.opsForZSet().add("like:posts:{3}", Integer.toString(id), id);
+        }
+        var visible = likedPosts.getLikes(1, USER);
+        assertEquals(1, visible.getTotal());
+        assertEquals(12, visible.getRecords().getFirst().getPostId());
+        assertEquals(5L, redis.opsForZSet().size("like:posts:{3}"));
+
+        db.update("UPDATE post SET moderation_status=1 WHERE post_id=13");
+        var restored = likedPosts.getLikes(1, USER);
+        assertEquals(2, restored.getTotal());
+        assertEquals(13, restored.getRecords().getFirst().getPostId());
+        assertFalse(restored.getRecords().getFirst().getCanLike());
+    }
+
+    @Test
     void userListFiltersVisibilityAndUncommittedOrCancelledIndexMembersBeforePaging() {
         for (int id = 20; id < 45; id++) {
             db.update("INSERT INTO post(post_id,bar_id,author_id,title,content,status) VALUES(?,7,4,'list','list',1)", id);
             db.update("INSERT INTO post_like(post_id,user_id,status,version) VALUES(?,3,1,1)", id);
         }
-        db.update("UPDATE post SET status=0 WHERE post_id=20");
+        db.update("UPDATE post SET moderation_status=0 WHERE post_id=20");
         db.update("UPDATE post SET status=2 WHERE post_id IN (21,22)");
         db.update("UPDATE post SET author_id=3 WHERE post_id=22");
         db.update("UPDATE post_like SET status=0 WHERE post_id=23");

@@ -37,13 +37,11 @@ public class UserLikedPostService {
                 .filter(id -> id.matches("[1-9]\\d{0,9}"))
                 .map(Long::parseLong).filter(id -> id <= Integer.MAX_VALUE).map(Long::intValue).toList();
         if (ids.isEmpty()) return new Page<GetUserPostsVo>(page, 20, 0);
-        // 先按数据库过滤再分页，隐藏/删除及未提交的缓存成员不会产生空洞和错误总数。
-        var query = new LambdaQueryWrapper<Post>()
+        // Redis 提供候选 ID 和顺序，MySQL 确认可见性和当前点赞关系。
+        var query = PostListQuery.readableBy(userId)
                 .select(Post::getPostId, Post::getTitle, Post::getCreateTime, Post::getBarId,
                         Post::getStatus, Post::getLikeCount, Post::getCount)
                 .in(Post::getPostId, ids)
-                .and(q -> q.eq(Post::getStatus, 1)
-                        .or(n -> n.eq(Post::getStatus, 2).eq(Post::getAuthorId, userId)))
                 .apply("EXISTS (SELECT 1 FROM post_like pl WHERE pl.post_id = post.post_id AND pl.user_id = {0} AND pl.status = 1)", userId)
                 .last("ORDER BY FIELD(post_id," + ids.stream().map(String::valueOf).collect(Collectors.joining(",")) + ")");
         var result = posts.selectPage(new Page<Post>(page, 20), query);
