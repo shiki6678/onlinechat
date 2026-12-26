@@ -293,6 +293,30 @@ class ModerationContentMySqlTests {
     }
 
     @Test
+    void staleSessionOrDisabledAccountCannotWriteEvenWhenAlreadyAtTargetStatus() {
+        assertEquals(ErrorCode.AUTH_REQUIRED, assertThrows(BusinessException.class,
+                () -> bars.updateStatus(7, restore, new LoginUser(2, 1))).getErrorCode());
+        db.update("UPDATE user SET status=0 WHERE user_id=2");
+        var posts = context.getBean(PostModerationService.class);
+        assertEquals(ErrorCode.NO_PERMISSION, assertThrows(BusinessException.class,
+                () -> posts.updateStatus(12, restore, owner)).getErrorCode());
+        assertEquals(0, number("SELECT COUNT(*) FROM moderation_log"));
+    }
+
+    @Test
+    void invalidAvatarOrFailedPermissionNeverChangesProfile() {
+        var dto = new UpdateBarDto();
+        dto.setBarName("new");
+        var file = new MockMultipartFile("avatar", "file.txt", "text/plain", new byte[]{1});
+        assertEquals(ErrorCode.NO_PERMISSION, assertThrows(BusinessException.class,
+                () -> bars.updateProfile(7, dto, file, outsider)).getErrorCode());
+        assertEquals(ErrorCode.AVATAR_TYPE_UNSUPPORTED, assertThrows(BusinessException.class,
+                () -> bars.updateProfile(7, dto, file, owner)).getErrorCode());
+        assertEquals("first", db.queryForObject("SELECT bar_name FROM bar WHERE bar_id=7", String.class));
+        assertEquals(0, number("SELECT COUNT(*) FROM moderation_log"));
+    }
+
+    @Test
     void onlyAdminCanBlockBarAndFailedRestoreRollsBack() {
         assertEquals(ErrorCode.NO_PERMISSION, assertThrows(BusinessException.class,
                 () -> bars.updateStatus(7, block, owner)).getErrorCode());
