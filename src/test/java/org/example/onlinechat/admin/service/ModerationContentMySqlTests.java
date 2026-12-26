@@ -14,6 +14,7 @@ import org.example.onlinechat.common.exception.BusinessException;
 import org.example.onlinechat.common.exception.ErrorCode;
 import org.example.onlinechat.config.MybatisPlusConfig;
 import org.example.onlinechat.user.mapper.UserMapper;
+import org.example.onlinechat.post.mapper.PostMapper;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.mybatis.spring.SqlSessionTemplate;
@@ -74,7 +75,7 @@ class ModerationContentMySqlTests {
         factory.setConfiguration(new MybatisConfiguration());
         var session = new SqlSessionTemplate(factory.getObject());
         context = new AnnotationConfigApplicationContext();
-        for (var type : List.of(ModerationLogMapper.class, BarMapper.class, UserMapper.class)) {
+        for (var type : List.of(ModerationLogMapper.class, BarMapper.class, UserMapper.class, PostMapper.class)) {
             session.getConfiguration().addMapper(type);
             context.getBeanFactory().registerSingleton(type.getSimpleName(), session.getMapper(type));
         }
@@ -88,7 +89,7 @@ class ModerationContentMySqlTests {
         });
         context.registerBean(ObjectMapper.class, () -> new ObjectMapper());
         context.register(Transactions.class, ModerationPermissionService.class, ModerationLogService.class,
-                BarModerationService.class);
+                BarModerationService.class, PostModerationService.class);
         context.refresh();
         bars = context.getBean(BarModerationService.class);
     }
@@ -146,6 +147,25 @@ class ModerationContentMySqlTests {
         assertEquals(2, number("SELECT create_id FROM bar WHERE bar_id=7"));
         bars.updateStatus(7, block, admin);
         assertThrows(BusinessException.class, () -> bars.updateProfile(7, dto, null, owner));
+    }
+
+    @Test
+    void ownerAndAdminShareModerationWithoutChangingAuthorVisibility() {
+        var posts = context.getBean(PostModerationService.class);
+        assertEquals(ErrorCode.NO_PERMISSION, assertThrows(BusinessException.class,
+                () -> posts.updateStatus(12, block, outsider)).getErrorCode());
+        posts.updateStatus(12, block, admin);
+        posts.updateStatus(12, block, owner);
+        assertEquals(1, number("SELECT COUNT(*) FROM moderation_log WHERE operator_role=2 AND action_type=23"));
+        failLog(() -> posts.updateStatus(12, restore, owner));
+        assertEquals(0, number("SELECT moderation_status FROM post"));
+        posts.updateStatus(12, restore, owner);
+        assertEquals(1, number("SELECT COUNT(*) FROM moderation_log WHERE operator_role=1 AND action_type=24"));
+        assertEquals(2, number("SELECT status FROM post"));
+        bars.updateStatus(7, block, admin);
+        assertThrows(BusinessException.class, () -> posts.updateStatus(12, block, owner));
+        posts.updateStatus(12, block, admin);
+        assertEquals(0, number("SELECT moderation_status FROM post"));
     }
 
     @Test
