@@ -76,6 +76,7 @@ class PostLikeIntegrationTests {
         bean.setPlugins(pagination);
         bean.setDataSource(source);
         bean.afterPropertiesSet();
+        config.addMapper(BarMapper.class);
         config.addMapper(PostMapper.class);
         config.addMapper(PostLikeMapper.class);
         config.addMapper(NotificationMapper.class);
@@ -91,7 +92,7 @@ class PostLikeIntegrationTests {
         service = new PostLikeService(redis, likeMapper, session.getMapper(PostMapper.class),
                 new TransactionTemplate(new DataSourceTransactionManager(source)),
                 new NotificationService(session.getMapper(NotificationMapper.class)));
-        posts = new PostService(session.getMapper(PostMapper.class), mock(BarMapper.class),
+        posts = new PostService(session.getMapper(PostMapper.class), session.getMapper(BarMapper.class),
                 mock(UserMapper.class), mock(CommentMapper.class), session.getMapper(PostLikeMapper.class));
         var bars = mock(BarMapper.class);
         org.mockito.Mockito.when(bars.selectList(org.mockito.Mockito.any())).thenReturn(List.of());

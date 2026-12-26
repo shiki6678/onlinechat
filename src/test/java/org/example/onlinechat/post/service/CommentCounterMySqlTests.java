@@ -5,7 +5,6 @@ import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.example.onlinechat.bar.mapper.BarMapper;
 import org.example.onlinechat.config.MybatisPlusConfig;
-import org.example.onlinechat.bar.pojo.entity.Bar;
 import org.example.onlinechat.common.LoginUser;
 import org.example.onlinechat.common.exception.BusinessException;
 import org.example.onlinechat.common.exception.ErrorCode;
@@ -67,6 +66,7 @@ class CommentCounterMySqlTests {
             // 同名临时表仅在这条连接内遮蔽业务表，关闭连接自动销毁；不复制业务数据。
             try (var statement = connection.createStatement()) {
                 // MySQL 不允许目标和 LIKE 来源同名，先经独立临时模板复制结构。
+                statement.execute("CREATE TEMPORARY TABLE bar (bar_id INT PRIMARY KEY, status INT NOT NULL)");
                 statement.execute("CREATE TEMPORARY TABLE counter_test_post_template LIKE post");
                 statement.execute("CREATE TEMPORARY TABLE post LIKE counter_test_post_template");
                 statement.execute("DROP TEMPORARY TABLE counter_test_post_template");
@@ -96,7 +96,7 @@ class CommentCounterMySqlTests {
     }
 
     private static void requireTemporaryTables() {
-        for (String table : new String[]{"post", "comment", "user", "notifications"}) {
+        for (String table : new String[]{"post", "comment", "user", "notifications", "bar"}) {
             var ddl = jdbc.queryForMap("SHOW CREATE TABLE `" + table + "`").get("Create Table");
             assertTrue(String.valueOf(ddl).contains("CREATE TEMPORARY TABLE"), "Refuse to write a persistent table");
         }
@@ -106,6 +106,8 @@ class CommentCounterMySqlTests {
     void reset() {
         failCommentDelete = false; missCommentDelete = false;
         requireTemporaryTables();
+        jdbc.update("DELETE FROM bar");
+        jdbc.update("INSERT INTO bar VALUES(7,1),(8,0)");
         jdbc.update("DELETE FROM notifications");
         jdbc.update("DELETE FROM `user`");
         jdbc.update("DELETE FROM comment"); jdbc.update("DELETE FROM post");
@@ -588,6 +590,38 @@ class CommentCounterMySqlTests {
     }
 
     @Test
+    void blockedAndMissingBarsRejectNewPosts() {
+        var dto = new CreatePostDto();
+        dto.setTitle("test");
+        dto.setContent("test");
+        for (int id : new int[]{8, 9}) {
+            dto.setBarId(id);
+            assertEquals(ErrorCode.BAR_NOT_FOUND, assertThrows(BusinessException.class,
+                    () -> posts.createPost(dto, 3)).getErrorCode());
+        }
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM post", Integer.class));
+    }
+
+    @Test
+    void moderationProtectsContentAndCommentsUntilRestored() {
+        var owner = new LoginUser(3);
+        comments.createComment(owner, 12, dto());
+        posts.hidePost(12, owner);
+        jdbc.update("UPDATE post SET moderation_status=0 WHERE post_id=12");
+        assertEquals(0, context.getBean(PostMapper.class).editContent(12, 3, "changed", "changed"));
+        assertThrows(BusinessException.class, () -> posts.restorePost(12, owner));
+        assertThrows(BusinessException.class, () -> posts.deletePost(12, owner));
+        jdbc.update("UPDATE post SET moderation_status=1 WHERE post_id=12");
+        jdbc.update("UPDATE bar SET status=0 WHERE bar_id=7");
+        assertThrows(BusinessException.class, () -> posts.deletePost(12, owner));
+        assertEquals(1, commentRows());
+        assertEquals(2, jdbc.queryForObject("SELECT status FROM post WHERE post_id=12", Integer.class));
+        jdbc.update("UPDATE bar SET status=1 WHERE bar_id=7");
+        posts.restorePost(12, owner);
+        assertEquals(1, jdbc.queryForObject("SELECT status FROM post WHERE post_id=12", Integer.class));
+    }
+
+    @Test
     void newlyCreatedPostStartsAtZero() {
         var dto = new CreatePostDto(); dto.setBarId(7); dto.setTitle("new post"); dto.setContent("new content");
         var created = posts.createPost(dto, 3);
@@ -658,6 +692,7 @@ class CommentCounterMySqlTests {
             factory.setConfiguration(configuration); factory.setDataSource(dataSource); factory.afterPropertiesSet();
             var result = factory.getObject();
             result.getConfiguration().addMapper(PostMapper.class); result.getConfiguration().addMapper(CommentMapper.class);
+            result.getConfiguration().addMapper(BarMapper.class);
             result.getConfiguration().addMapper(UserMapper.class);
             result.getConfiguration().addMapper(NotificationMapper.class);
             return result;
@@ -677,13 +712,7 @@ class CommentCounterMySqlTests {
                     });
         }
         @Bean UserMapper userMapper(SqlSessionTemplate template) { return template.getMapper(UserMapper.class); }
-        @Bean BarMapper barMapper() {
-            return (BarMapper) Proxy.newProxyInstance(BarMapper.class.getClassLoader(), new Class<?>[]{BarMapper.class},
-                    (proxy, method, args) -> {
-                        if (method.getName().equals("selectById")) { var bar = new Bar(); bar.setBarId(7); return bar; }
-                        throw new UnsupportedOperationException(method.getName());
-                    });
-        }
+        @Bean BarMapper barMapper(SqlSessionTemplate template) { return template.getMapper(BarMapper.class); }
         @Bean NotificationService notificationService(SqlSessionTemplate template) {
             return new NotificationService(template.getMapper(NotificationMapper.class));
         }

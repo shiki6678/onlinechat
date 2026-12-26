@@ -1,7 +1,5 @@
 package org.example.onlinechat.post.service;
 
-
-
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
@@ -39,6 +37,25 @@ public class PostService {
     private final CommentMapper commentMapper;
     private final PostLikeMapper postLikeMapper;
 
+    private Post requireNormalPost(Integer postId) {
+        Post post = postMapper.selectById(postId);
+        if (post == null || !Integer.valueOf(1).equals(post.getModerationStatus())
+                || !(Integer.valueOf(1).equals(post.getStatus()) || Integer.valueOf(2).equals(post.getStatus()))) {
+            throw new BusinessException(ErrorCode.POST_NOT_FOUND);
+        }
+        return post;
+    }
+
+    // 在写事务中持有吧共享锁，避免校验通过后吧被屏蔽。帖子管理状态由写 SQL 再次校验。
+    private Post requireWritablePost(Integer postId) {
+        Post post = requireNormalPost(postId);
+        if (!Integer.valueOf(1).equals(barMapper.readStatusForShare(post.getBarId()))) {
+            throw new BusinessException(ErrorCode.POST_NOT_FOUND);
+        }
+        return post;
+    }
+
+    @Transactional
     public void editPost(Integer postId, EditPostDto dto, LoginUser loginUser) {
         Integer userId = loginUser == null ? null : loginUser.userId();
         if (userId == null) throw new BusinessException(ErrorCode.AUTH_REQUIRED);
@@ -47,11 +64,7 @@ public class PostService {
                 dto.getContent() == null || dto.getContent().isBlank() || dto.getContent().length() > 1000) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED);
         }
-        Post post = postMapper.selectById(postId);
-        if (post == null || (!Integer.valueOf(1).equals(post.getStatus()) &&
-                !Integer.valueOf(2).equals(post.getStatus()))) {
-            throw new BusinessException(ErrorCode.POST_NOT_FOUND);
-        }
+        Post post = requireWritablePost(postId);
         if (!userId.equals(post.getAuthorId())) {
             if (Integer.valueOf(2).equals(post.getStatus())) {
                 throw new BusinessException(ErrorCode.POST_NOT_FOUND);
@@ -63,23 +76,21 @@ public class PostService {
         }
     }
 
-    public CreatePostVo createPost(CreatePostDto createPostDto,Integer userid) {
-        Post post=new Post();
-        BeanUtils.copyProperties(createPostDto,post);
-        post.setAuthorId(userid);
-        post.setCount(0L);
-
-        Bar bar = barMapper.selectById(createPostDto.getBarId());
-        if (bar == null) {
+    @Transactional
+    public CreatePostVo createPost(CreatePostDto dto, Integer userId) {
+        if (!Integer.valueOf(1).equals(barMapper.readStatusForShare(dto.getBarId()))) {
             throw new BusinessException(ErrorCode.BAR_NOT_FOUND);
         }
-        int rows=postMapper.insert(post);
-        if(rows!=1){
+        Post post = new Post();
+        BeanUtils.copyProperties(dto, post);
+        post.setAuthorId(userId);
+        post.setCount(0L);
+        if (postMapper.insert(post) != 1) {
             throw new BusinessException(ErrorCode.CREATE_POST_FAILED);
         }
-        CreatePostVo createPostVo=new CreatePostVo();
-        BeanUtils.copyProperties(post,createPostVo);
-        return createPostVo;
+        CreatePostVo result = new CreatePostVo();
+        BeanUtils.copyProperties(post, result);
+        return result;
     }
 
     @Transactional(readOnly = true)
@@ -88,8 +99,9 @@ public class PostService {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED);
         }
         Integer userId = loginUser == null ? null : loginUser.userId();
-        Post post=postMapper.selectById(postId);
-        if (post == null) {
+        Post post = requireNormalPost(postId);
+        Bar bar = barMapper.selectById(post.getBarId());
+        if (bar == null || !Integer.valueOf(1).equals(bar.getStatus())) {
             throw new BusinessException(ErrorCode.POST_NOT_FOUND);
         }
         boolean isSelf = userId != null && userId.equals(post.getAuthorId());
@@ -133,32 +145,31 @@ public class PostService {
         return getPostDetail;
     }
 
+    @Transactional
     public void hidePost(Integer postId, LoginUser loginUser) {
-        Integer userId=loginUser==null?null: loginUser.userId();
+        Integer userId = loginUser == null ? null : loginUser.userId();
         if (userId == null) {
             throw new BusinessException(ErrorCode.AUTH_REQUIRED);
         }
-        if(postId == null || postId<=0){
+        if (postId == null || postId <= 0) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED);
         }
-        Post post=postMapper.selectById(postId);
-        if(post==null||!Integer.valueOf(1).equals(post.getStatus()) ){
+        Post post = requireWritablePost(postId);
+        if (!Integer.valueOf(1).equals(post.getStatus())) {
             throw new BusinessException(ErrorCode.POST_NOT_FOUND);
         }
-
-        if(!post.getAuthorId().equals(userId)){
-
+        if (!userId.equals(post.getAuthorId())) {
             throw new BusinessException(ErrorCode.NO_PERMISSION);
-
         }
         LambdaUpdateWrapper<Post> updateWrapper = Wrappers.<Post>lambdaUpdate()
                 .set(Post::getStatus, 2)
                 .eq(Post::getPostId, postId)
                 .eq(Post::getAuthorId, userId)
+                .eq(Post::getModerationStatus, 1)
                 .eq(Post::getStatus, 1);
 
         int rows = postMapper.update(null, updateWrapper);
-        if(rows!=1){
+        if (rows != 1) {
             throw new BusinessException(ErrorCode.UPDATE_FAILED);
         }
 
@@ -173,10 +184,7 @@ public class PostService {
         if (postId == null || postId <= 0) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED);
         }
-        Post post = postMapper.selectById(postId);
-        if (post == null) {
-            throw new BusinessException(ErrorCode.POST_NOT_FOUND);
-        }
+        Post post = requireWritablePost(postId);
         if (!userId.equals(post.getAuthorId())) {
             throw new BusinessException(ErrorCode.NO_PERMISSION);
         }
@@ -184,7 +192,9 @@ public class PostService {
         // 永久删除按主键与会话作者限定，不使用状态更新或只按作者批量删除。
         int rows = postMapper.delete(new LambdaQueryWrapper<Post>()
                 .eq(Post::getPostId, postId)
-                .eq(Post::getAuthorId, userId));
+                .eq(Post::getAuthorId, userId)
+                .eq(Post::getModerationStatus, 1)
+                .in(Post::getStatus, 1, 2));
         if (rows == 0) {
             throw new BusinessException(ErrorCode.POST_NOT_FOUND);
         }
@@ -196,6 +206,7 @@ public class PostService {
         commentMapper.delete(new LambdaQueryWrapper<Comment>().eq(Comment::getPostId,postId));
     }
 
+    @Transactional
     public void restorePost(Integer postId, LoginUser loginUser) {
         Integer userId = loginUser == null ? null : loginUser.userId();
         if (userId == null) {
@@ -204,11 +215,7 @@ public class PostService {
         if (postId == null || postId <= 0) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED);
         }
-        Post post = postMapper.selectById(postId);
-        if (post == null || (!Integer.valueOf(1).equals(post.getStatus())
-                && !Integer.valueOf(2).equals(post.getStatus()))) {
-            throw new BusinessException(ErrorCode.POST_NOT_FOUND);
-        }
+        Post post = requireWritablePost(postId);
         if (!userId.equals(post.getAuthorId())) {
             throw new BusinessException(ErrorCode.NO_PERMISSION);
         }
@@ -221,6 +228,7 @@ public class PostService {
                 .set(Post::getStatus, 1)
                 .eq(Post::getPostId, postId)
                 .eq(Post::getAuthorId, userId)
+                .eq(Post::getModerationStatus, 1)
                 .eq(Post::getStatus, 2));
         if (rows == 0) {
             throw new BusinessException(ErrorCode.POST_STATE_CONFLICT);

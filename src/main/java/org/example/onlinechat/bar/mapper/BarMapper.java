@@ -11,6 +11,9 @@ import java.util.List;
 
 @Mapper
 public interface BarMapper extends BaseMapper<Bar> {
+    @Select("SELECT status FROM bar WHERE bar_id = #{barId} FOR SHARE")
+    Integer readStatusForShare(@Param("barId") Integer barId);
+
     String FOLLOWER_COUNTS = """
         SELECT f.bar_id, COUNT(*) AS total
         FROM bar_follow f JOIN user u ON u.user_id=f.user_id AND u.status=1

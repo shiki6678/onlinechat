@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.example.onlinechat.bar.mapper.BarMapper;
+import org.example.onlinechat.bar.pojo.entity.Bar;
 import org.example.onlinechat.common.LoginUser;
 import org.example.onlinechat.common.exception.BusinessException;
 import org.example.onlinechat.common.exception.ErrorCode;
@@ -58,6 +59,7 @@ class PostVisibilityTests {
     private static MockMvc mvc;
     private static final Map<Integer, Post> POSTS = new HashMap<>();
     private static boolean concurrentChange;
+    private static Integer barStatus;
     private static int updates;
     private static int likeQueries;
     private static int deletes;
@@ -77,6 +79,7 @@ class PostVisibilityTests {
     void reset() {
         SecurityContextHolder.clearContext();
         POSTS.clear();
+        barStatus = 1;
         POSTS.put(12, post(12, 3, 1));
         POSTS.get(12).setLikeCount(2L);
         likeQueries = 0;
@@ -318,12 +321,38 @@ class PostVisibilityTests {
         mvc.perform(patch("/post/12").session(session(3)).with(csrf()))
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.errorCode").value("UPDATE_FAILED"));
-        assertEquals(0, POSTS.get(12).getStatus());
+        assertEquals(0, POSTS.get(12).getModerationStatus());
         assertEquals(1, POSTS.get(13).getStatus());
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {0, 1, 2, 3})
+    @ValueSource(strings = {"blockedPost", "blockedBar", "missingBar", "invalidStatus"})
+    void unavailablePostsRejectAllAuthorOperations(String reason) throws Exception {
+        Post target = POSTS.get(12);
+        switch (reason) {
+            case "blockedPost" -> target.setModerationStatus(0);
+            case "blockedBar" -> barStatus = 0;
+            case "missingBar" -> barStatus = null;
+            case "invalidStatus" -> target.setStatus(3);
+        }
+        var owner = session(3);
+        mvc.perform(get("/post/12").session(owner)).andExpect(status().isNotFound());
+        mvc.perform(patch("/post/12/content").session(owner).with(csrf())
+                .contentType("application/json").content("""
+                        {"title":"新标题","content":"新正文"}
+                        """)).andExpect(status().isNotFound());
+        mvc.perform(patch("/post/12").session(owner).with(csrf())).andExpect(status().isNotFound());
+        if (!reason.equals("invalidStatus")) target.setStatus(2);
+        mvc.perform(patch("/post/12/restore").session(owner).with(csrf())).andExpect(status().isNotFound());
+        mvc.perform(delete("/post/12").session(owner).with(csrf())).andExpect(status().isNotFound());
+        assertEquals(0, likeQueries);
+        assertEquals(0, updates);
+        assertEquals(0, deletes);
+        assertEquals("正文12", target.getContent());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2})
     void ownerPermanentlyDeletesOnlyTheTargetRow(int postStatus) throws Exception {
         POSTS.get(12).setStatus(postStatus);
         mvc.perform(delete("/post/12").session(session(3)).with(csrf())
@@ -373,6 +402,15 @@ class PostVisibilityTests {
                 .andExpect(status().isNotFound()).andExpect(jsonPath("$.errorCode").value("POST_NOT_FOUND"));
         assertEquals(1, deletes);
         assertTrue(POSTS.containsKey(13));
+    }
+
+    @Test
+    void concurrentModerationPreventsPermanentDeletion() throws Exception {
+        concurrentChange = true;
+        mvc.perform(delete("/post/12").session(session(3)).with(csrf()))
+                .andExpect(status().isNotFound());
+        assertEquals(0, POSTS.get(12).getModerationStatus());
+        assertEquals(1, POSTS.get(12).getStatus());
     }
 
     @Test
@@ -483,7 +521,7 @@ class PostVisibilityTests {
         mvc.perform(patch("/post/12/restore").session(session(3)).with(csrf()))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.errorCode").value("POST_STATE_CONFLICT"));
-        assertEquals(0, POSTS.get(12).getStatus());
+        assertEquals(0, POSTS.get(12).getModerationStatus());
         assertEquals(1, POSTS.get(13).getStatus());
     }
 
@@ -499,6 +537,7 @@ class PostVisibilityTests {
 
     private static Post post(int id, int authorId, int status) {
         Post post = new Post(); post.setPostId(id); post.setAuthorId(authorId); post.setBarId(7);
+        post.setModerationStatus(1);
         post.setStatus(status); post.setTitle("帖子" + id); post.setContent("正文" + id); return post;
     }
     private static MockHttpSession session(int userId) {
@@ -509,7 +548,7 @@ class PostVisibilityTests {
         session.setAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY, identity); return session;
     }
     private static int condition(LambdaUpdateWrapper<Post> wrapper, String column) {
-        var matcher = Pattern.compile(column + " = #\\{ew\\.paramNameValuePairs\\.(\\w+)\\}").matcher(wrapper.getSqlSegment());
+        var matcher = Pattern.compile("\\b" + column + " = #\\{ew\\.paramNameValuePairs\\.(\\w+)\\}").matcher(wrapper.getSqlSegment());
         assertTrue(matcher.find(), "Missing update condition: " + column);
         return (Integer) wrapper.getParamNameValuePairs().get(matcher.group(1));
     }
@@ -518,7 +557,7 @@ class PostVisibilityTests {
     }
 
     private static int deleteCondition(LambdaQueryWrapper<Post> wrapper, String column) {
-        var matcher = Pattern.compile(column + " = #\\{ew\\.paramNameValuePairs\\.(\\w+)\\}").matcher(wrapper.getSqlSegment());
+        var matcher = Pattern.compile("\\b" + column + " = #\\{ew\\.paramNameValuePairs\\.(\\w+)\\}").matcher(wrapper.getSqlSegment());
         assertTrue(matcher.find(), "Missing deletion condition: " + column);
         return (Integer) wrapper.getParamNameValuePairs().get(matcher.group(1));
     }
@@ -550,9 +589,9 @@ class PostVisibilityTests {
                 if (method.getName().equals("selectById")) return POSTS.get((Integer) args[0]);
                 if (method.getName().equals("editContent")) {
                     Post post = POSTS.get((Integer) args[0]);
-                    if (post != null && concurrentChange) post.setStatus(0);
+                    if (post != null && concurrentChange) post.setModerationStatus(0);
                     if (post == null || !post.getAuthorId().equals(args[1]) ||
-                            !List.of(1, 2).contains(post.getStatus())) return 0;
+                            post.getModerationStatus() != 1 || !List.of(1, 2).contains(post.getStatus())) return 0;
                     post.setTitle((String) args[2]); post.setContent((String) args[3]);
                     return 1;
                 }
@@ -561,9 +600,12 @@ class PostVisibilityTests {
                     LambdaQueryWrapper<Post> wrapper = (LambdaQueryWrapper<Post>) args[0];
                     int postId = deleteCondition(wrapper, "post_id");
                     int authorId = deleteCondition(wrapper, "author_id");
+                    assertEquals(1, deleteCondition(wrapper, "moderation_status"));
                     if (concurrentlyDeleted) POSTS.remove(postId);
                     Post post = POSTS.get(postId);
                     if (post == null || !Integer.valueOf(authorId).equals(post.getAuthorId())) return 0;
+                    if (concurrentChange) post.setModerationStatus(0);
+                    if (post.getModerationStatus() != deleteCondition(wrapper, "moderation_status")) return 0;
                     POSTS.remove(postId); return 1;
                 }
                 if (!method.getName().equals("update")) throw new UnsupportedOperationException(method.getName());
@@ -573,6 +615,7 @@ class PostVisibilityTests {
                 int postId = condition(wrapper, "post_id");
                 int authorId = condition(wrapper, "author_id");
                 int status = condition(wrapper, "status");
+                assertEquals(1, condition(wrapper, "moderation_status"));
                 String set = wrapper.getSqlSet();
                 var matcher = Pattern.compile("status=#\\{ew\\.paramNameValuePairs\\.(\\w+)\\}").matcher(set);
                 assertTrue(matcher.matches(), "Only status may be updated");
@@ -580,7 +623,8 @@ class PostVisibilityTests {
                 assertTrue((status == 1 && nextStatus == 2) || (status == 2 && nextStatus == 1),
                         "Only hide 1->2 or restore 2->1 may update the row");
                 Post post = POSTS.get(postId);
-                if (concurrentChange) post.setStatus(0);
+                if (concurrentChange) post.setModerationStatus(0);
+                if (post.getModerationStatus() != condition(wrapper, "moderation_status")) return 0;
                 if (post.getAuthorId() != authorId || !Integer.valueOf(status).equals(post.getStatus())) return 0;
                 post.setStatus(nextStatus); return 1;
             });
@@ -591,6 +635,16 @@ class PostVisibilityTests {
                 User user = new User(); user.setUserId((Integer) args[0]); user.setStatus(1); user.setUsername("作者"); return user;
             });
         }
-        @Bean BarMapper bars() { return mapper(BarMapper.class, (proxy, method, args) -> { throw new UnsupportedOperationException(method.getName()); }); }
+        @Bean BarMapper bars() {
+            return mapper(BarMapper.class, (proxy, method, args) -> {
+                assertEquals(7, args[0]);
+                if (method.getName().equals("readStatusForShare")) return barStatus;
+                if (!method.getName().equals("selectById")) throw new UnsupportedOperationException(method.getName());
+                if (barStatus == null) return null;
+                var bar = new Bar();
+                bar.setStatus(barStatus);
+                return bar;
+            });
+        }
     }
 }
