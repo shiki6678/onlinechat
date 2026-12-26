@@ -33,7 +33,7 @@ public class CommentModerationService {
         var scope = postManagement.lockPost(target.getPostId(), actor);
         Comment comment = comments.selectForUpdate(id);
         if (comment == null || !target.getPostId().equals(comment.getPostId())
-                || !Integer.valueOf(1).equals(comment.getStatus()) || comment.getRootId() != null) {
+                || !Integer.valueOf(1).equals(comment.getStatus())) {
             throw new BusinessException(ErrorCode.COMMENT_NOT_FOUND);
         }
         int previous = comment.getModerationStatus();
@@ -45,6 +45,11 @@ public class CommentModerationService {
                 .set(Comment::getModerationStatus, dto.status())));
         int delta = dto.status() - previous;
         requireUpdate(posts.adjustModeratedCommentCount(comment.getPostId(), delta));
+        if (comment.getRootId() != null) {
+            requireUpdate(dto.blocking()
+                    ? comments.decrementReplyCount(comment.getRootId(), comment.getPostId())
+                    : comments.restoreReplyCount(comment.getRootId(), comment.getPostId()));
+        }
         logs.recordLog(scope.change().statusLog(id, previous, dto,
                 dto.blocking() ? BLOCK_COMMENT : RESTORE_COMMENT));
     }

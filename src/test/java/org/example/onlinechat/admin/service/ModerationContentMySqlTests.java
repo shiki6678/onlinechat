@@ -202,6 +202,51 @@ class ModerationContentMySqlTests {
     }
 
     @Test
+    void nestedReplyUpdatesRootAndFailedAuditRollsBackBothCounters() {
+        var service = context.getBean(CommentModerationService.class);
+        prepareThread();
+        db.update("INSERT INTO comment(comment_id,post_id,author_id,content,root_id,parent_id) VALUES(23,12,3,'nested',21,22)");
+        db.update("UPDATE post SET `count`=3");
+        db.update("UPDATE comment SET reply_count=2 WHERE comment_id=21");
+        service.updateStatus(23, block, owner);
+        service.updateStatus(23, block, owner);
+        assertCounts(2, 1);
+        assertEquals(0, number("SELECT reply_count FROM comment WHERE comment_id=22"));
+        failLog(() -> service.updateStatus(23, restore, admin));
+        assertCounts(2, 1);
+        assertEquals(0, number("SELECT moderation_status FROM comment WHERE comment_id=23"));
+        service.updateStatus(23, restore, admin);
+        assertCounts(3, 2);
+    }
+
+    @Test
+    void lastReplyCanReturnToBlockedOrDeletedRoot() {
+        var service = context.getBean(CommentModerationService.class);
+        prepareThread();
+        service.updateStatus(21, block, admin);
+        service.updateStatus(22, block, owner);
+        assertCounts(0, 0);
+        service.updateStatus(22, restore, owner);
+        assertCounts(1, 1);
+        db.update("UPDATE comment SET status=2, moderation_status=1 WHERE comment_id=21");
+        service.updateStatus(22, block, admin);
+        service.updateStatus(22, restore, admin);
+        assertCounts(1, 1);
+        assertEquals(2, number("SELECT status FROM comment WHERE comment_id=21"));
+    }
+
+    @Test
+    void inconsistentRootCountRollsBackReplyAndPost() {
+        prepareThread();
+        db.update("UPDATE comment SET reply_count=0 WHERE comment_id=21");
+        assertThrows(BusinessException.class, () ->
+                context.getBean(CommentModerationService.class).updateStatus(22, block, admin));
+        assertCounts(2, 0);
+        assertEquals(1, number("SELECT moderation_status FROM comment WHERE comment_id=22"));
+        assertEquals(0, number("SELECT COUNT(*) FROM moderation_log"));
+    }
+
+    @Test
     void onlyAdminCanBlockBarAndFailedRestoreRollsBack() {
         assertEquals(ErrorCode.NO_PERMISSION, assertThrows(BusinessException.class,
                 () -> bars.updateStatus(7, block, owner)).getErrorCode());

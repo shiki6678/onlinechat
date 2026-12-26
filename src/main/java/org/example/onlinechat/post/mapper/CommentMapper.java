@@ -31,6 +31,14 @@ public interface CommentMapper extends BaseMapper<Comment> {
             """)
     int decrementReplyCount(@Param("rootId") Integer rootId, @Param("postId") Integer postId);
 
+    // 恢复旧回复允许根楼层是占位；发布新回复仍走 incrementReplyCount。
+    @Update("""
+            UPDATE comment SET reply_count = reply_count + 1
+            WHERE comment_id = #{rootId} AND post_id = #{postId}
+              AND root_id IS NULL AND status IN (1, 2)
+            """)
+    int restoreReplyCount(@Param("rootId") Integer rootId, @Param("postId") Integer postId);
+
     @Select("""
             <script>
             
