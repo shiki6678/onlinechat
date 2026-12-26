@@ -3,6 +3,7 @@ package org.example.onlinechat.notification.service;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
 import org.example.onlinechat.notification.mapper.NotificationMapper;
+import org.example.onlinechat.notification.pojo.vo.NotificationVo;
 import org.example.onlinechat.common.LoginUser;
 import org.example.onlinechat.common.exception.BusinessException;
 import org.example.onlinechat.common.exception.ErrorCode;
@@ -158,16 +159,74 @@ class NotificationMySqlTests {
         assertThrows(BusinessException.class, () -> inbox.unreadCount(null));
     }
 
-    @Test
-    void resolvesPublicFieldsAndHidesUnavailableTargets() {
+    private void prepareTargets() {
         sendAll(service);
         jdbc.update("INSERT INTO user(user_id,email,username,password,status) VALUES(2,'a@example.invalid','Alice','test',1),(3,'b@example.invalid','Bob','test',1)");
         jdbc.update("INSERT INTO bar(bar_id,bar_name,create_id,status) VALUES(7,'visible',1,1)");
         jdbc.update("INSERT INTO post(post_id,bar_id,author_id,title,content,status) VALUES(100,7,1,'title','body',1)");
         jdbc.update("""
-                INSERT INTO comment(comment_id,post_id,author_id,content,status,root_id,reply_count)
-                VALUES(101,100,2,'root',1,NULL,1),(103,100,3,'reply',1,101,0)
+                INSERT INTO comment(comment_id,post_id,author_id,content,status,root_id,reply_count,parent_id,reply_user_id)
+                VALUES(101,100,2,'root',1,NULL,1,NULL,NULL),(103,100,3,'reply',1,101,0,101,2)
                 """);
+    }
+
+    private void assertUnavailable(NotificationVo item) {
+        assertFalse(item.isTargetAvailable());
+        assertNull(item.getPostId());
+        assertNull(item.getPostTitle());
+        assertNull(item.getCommentId());
+        assertNull(item.getRootId());
+        assertNull(item.getCommentContent());
+    }
+
+    @Test
+    void blockedTargetsKeepInboxAndReadStateAndRecoverAfterUnblocking() {
+        prepareTargets();
+        var other = new LoginUser(2);
+        var original = inbox.list(viewer, 1, "like").getRecords().getFirst();
+        inbox.markRead(viewer, original.getNotificationId());
+        jdbc.update("UPDATE bar SET status=0");
+        var page = inbox.list(viewer, 1, "all");
+        assertEquals(3, page.getTotal());
+        assertEquals(2, inbox.unreadCount(viewer));
+        assertEquals(1, inbox.unreadCount(other));
+        assertTrue(inbox.list(viewer, 1, "follow").getRecords().getFirst().isTargetAvailable());
+        assertUnavailable(inbox.list(viewer, 1, "comment").getRecords().getFirst());
+        assertUnavailable(inbox.list(other, 1, "comment").getRecords().getFirst());
+        var blocked = inbox.list(viewer, 1, "like").getRecords().getFirst();
+        assertUnavailable(blocked);
+        assertTrue(blocked.isRead());
+
+        jdbc.update("UPDATE bar SET status=1");
+        var restored = inbox.list(viewer, 1, "like").getRecords().getFirst();
+        assertTrue(restored.isTargetAvailable());
+        assertEquals(original.getNotificationId(), restored.getNotificationId());
+        assertEquals(blocked.getReadTime(), restored.getReadTime());
+        assertEquals("reply", inbox.list(other, 1, "comment").getRecords().getFirst().getCommentContent());
+        assertEquals(2, inbox.unreadCount(viewer));
+        jdbc.update("DELETE FROM bar");
+        assertUnavailable(inbox.list(viewer, 1, "like").getRecords().getFirst());
+    }
+
+    @Test
+    void targetMustStillMatchTheRecipientAndTheReplyThread() {
+        prepareTargets();
+        var other = new LoginUser(2);
+        jdbc.update("UPDATE post SET author_id=9");
+        assertUnavailable(inbox.list(viewer, 1, "comment").getRecords().getFirst());
+        assertUnavailable(inbox.list(viewer, 1, "like").getRecords().getFirst());
+        assertTrue(inbox.list(other, 1, "comment").getRecords().getFirst().isTargetAvailable());
+
+        jdbc.update("UPDATE comment SET reply_user_id=9 WHERE comment_id=103");
+        assertUnavailable(inbox.list(other, 1, "comment").getRecords().getFirst());
+        jdbc.update("UPDATE comment SET reply_user_id=2 WHERE comment_id=103");
+        jdbc.update("UPDATE comment SET post_id=999 WHERE comment_id=101");
+        assertUnavailable(inbox.list(other, 1, "comment").getRecords().getFirst());
+    }
+
+    @Test
+    void resolvesPublicFieldsAndHidesUnavailableTargets() {
+        prepareTargets();
         var other = new LoginUser(2);
         var comment = inbox.list(viewer, 1, "comment").getRecords().getFirst();
         assertEquals("Alice", comment.getSender().getUsername());
