@@ -43,4 +43,11 @@ public interface PostMapper extends BaseMapper<Post> {
               AND (status = 1 OR (status = 2 AND author_id = #{userId}))
             """)
     int decrementCommentCount(@Param("postId") Integer postId, @Param("userId") Integer userId);
+
+    // 管理操作在锁定帖子并鉴权后执行，隐藏或屏蔽帖子仍保留有效评论计数。
+    @Update("""
+            UPDATE post SET `count` = `count` + #{delta}
+            WHERE post_id = #{postId} AND (#{delta} = 1 OR (#{delta} = -1 AND `count` > 0))
+            """)
+    int adjustModeratedCommentCount(@Param("postId") Integer postId, @Param("delta") int delta);
 }

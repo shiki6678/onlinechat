@@ -15,6 +15,7 @@ import org.example.onlinechat.common.exception.ErrorCode;
 import org.example.onlinechat.config.MybatisPlusConfig;
 import org.example.onlinechat.user.mapper.UserMapper;
 import org.example.onlinechat.post.mapper.PostMapper;
+import org.example.onlinechat.post.mapper.CommentMapper;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.mybatis.spring.SqlSessionTemplate;
@@ -75,7 +76,8 @@ class ModerationContentMySqlTests {
         factory.setConfiguration(new MybatisConfiguration());
         var session = new SqlSessionTemplate(factory.getObject());
         context = new AnnotationConfigApplicationContext();
-        for (var type : List.of(ModerationLogMapper.class, BarMapper.class, UserMapper.class, PostMapper.class)) {
+        for (var type : List.of(ModerationLogMapper.class, BarMapper.class, UserMapper.class,
+                PostMapper.class, CommentMapper.class)) {
             session.getConfiguration().addMapper(type);
             context.getBeanFactory().registerSingleton(type.getSimpleName(), session.getMapper(type));
         }
@@ -89,7 +91,7 @@ class ModerationContentMySqlTests {
         });
         context.registerBean(ObjectMapper.class, () -> new ObjectMapper());
         context.register(Transactions.class, ModerationPermissionService.class, ModerationLogService.class,
-                BarModerationService.class, PostModerationService.class);
+                BarModerationService.class, PostModerationService.class, CommentModerationService.class);
         context.refresh();
         bars = context.getBean(BarModerationService.class);
     }
@@ -166,6 +168,37 @@ class ModerationContentMySqlTests {
         assertThrows(BusinessException.class, () -> posts.updateStatus(12, block, owner));
         posts.updateStatus(12, block, admin);
         assertEquals(0, number("SELECT moderation_status FROM post"));
+    }
+
+    @Test
+    void moderateRootOnHiddenPostWithoutCascadingOrResurrectingDeletedContent() {
+        var service = context.getBean(CommentModerationService.class);
+        prepareThread();
+        assertThrows(BusinessException.class, () -> service.updateStatus(21, block, outsider));
+        service.updateStatus(21, block, owner);
+        service.updateStatus(21, block, admin);
+        assertCounts(1, 1);
+        assertEquals(1, number("SELECT moderation_status FROM comment WHERE comment_id=22"));
+        failLog(() -> service.updateStatus(21, restore, admin));
+        assertCounts(1, 1);
+        service.updateStatus(21, restore, admin);
+        assertCounts(2, 1);
+        db.update("UPDATE comment SET status=2 WHERE comment_id=21");
+        assertThrows(BusinessException.class, () -> service.updateStatus(21, restore, admin));
+        assertEquals(2, number("SELECT COUNT(*) FROM moderation_log"));
+    }
+
+    private void prepareThread() {
+        db.update("UPDATE post SET `count`=2");
+        db.update("""
+                INSERT INTO comment(comment_id,post_id,author_id,content,root_id,parent_id,reply_count)
+                VALUES(21,12,3,'root',NULL,NULL,1),(22,12,2,'child',21,21,0)
+                """);
+    }
+
+    private void assertCounts(int total, int replies) {
+        assertEquals(total, number("SELECT `count` FROM post WHERE post_id=12"));
+        assertEquals(replies, number("SELECT reply_count FROM comment WHERE comment_id=21"));
     }
 
     @Test
