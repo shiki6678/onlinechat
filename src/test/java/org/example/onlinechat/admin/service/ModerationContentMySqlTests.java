@@ -4,6 +4,10 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
 import org.example.onlinechat.admin.mapper.ModerationLogMapper;
 import org.example.onlinechat.admin.pojo.dto.ModerationStatusDto;
+import org.example.onlinechat.admin.pojo.dto.UpdateBarDto;
+import org.example.onlinechat.config.AliOSSUtils;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.example.onlinechat.bar.mapper.BarMapper;
 import org.example.onlinechat.common.LoginUser;
 import org.example.onlinechat.common.exception.BusinessException;
@@ -74,7 +78,14 @@ class ModerationContentMySqlTests {
             session.getConfiguration().addMapper(type);
             context.getBeanFactory().registerSingleton(type.getSimpleName(), session.getMapper(type));
         }
-        context.registerBean(DataSourceTransactionManager.class, () -> new DataSourceTransactionManager(source));
+        var manager = new DataSourceTransactionManager(source);
+        context.registerBean(DataSourceTransactionManager.class, () -> manager);
+        context.registerBean(TransactionTemplate.class, () -> new TransactionTemplate(manager));
+        context.registerBean(AliOSSUtils.class, () -> new AliOSSUtils() {
+            @Override public String upload(org.springframework.web.multipart.MultipartFile file) {
+                return "https://example.invalid/avatar.png";
+            }
+        });
         context.registerBean(ObjectMapper.class, () -> new ObjectMapper());
         context.register(Transactions.class, ModerationPermissionService.class, ModerationLogService.class,
                 BarModerationService.class);
@@ -110,6 +121,31 @@ class ModerationContentMySqlTests {
         } finally {
             db.execute("ALTER TABLE moderation_log DROP INDEX reject_duplicate");
         }
+    }
+
+    @Test
+    void barProfileRestrictsScopeAndRecordsOnlyChangedFields() {
+        var dto = new UpdateBarDto();
+        dto.setBarName("first");
+        dto.setBarBio("new bio");
+        assertThrows(BusinessException.class, () -> bars.updateProfile(7, dto, null, outsider));
+        bars.updateProfile(7, dto, null, owner);
+        bars.updateProfile(7, dto, null, owner);
+        assertEquals(1, number("SELECT COUNT(*) FROM moderation_log"));
+        assertEquals(1, number("SELECT JSON_LENGTH(after_value) FROM moderation_log WHERE operator_role=1"));
+        dto.setBarName("second");
+        assertEquals(ErrorCode.BAR_NAME_ALREADY_EXISTS, assertThrows(BusinessException.class,
+                () -> bars.updateProfile(7, dto, null, owner)).getErrorCode());
+        dto.setBarName("changed");
+        failLog(() -> bars.updateProfile(7, dto, null, admin));
+        assertEquals("first", db.queryForObject("SELECT bar_name FROM bar WHERE bar_id=7", String.class));
+        var file = new MockMultipartFile("avatar", "x.png", "image/png", new byte[]{1});
+        bars.updateProfile(7, dto, file, admin);
+        assertEquals("https://example.invalid/avatar.png",
+                db.queryForObject("SELECT bar_avatar FROM bar WHERE bar_id=7", String.class));
+        assertEquals(2, number("SELECT create_id FROM bar WHERE bar_id=7"));
+        bars.updateStatus(7, block, admin);
+        assertThrows(BusinessException.class, () -> bars.updateProfile(7, dto, null, owner));
     }
 
     @Test

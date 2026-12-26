@@ -25,7 +25,20 @@ public class ModerationPermissionService {
             throw new BusinessException(ErrorCode.REQUEST_INVALID);
         }
 
-        Bar bar = barMapper.selectById(barId);
+        return resolveRole(user, barMapper.selectById(barId));
+    }
+
+    record ManagedBar(Bar bar, ModerationChange change) {}
+
+    // 资料修改需要写锁，帖子与评论管理只需保证所属吧在事务中不被屏蔽。
+    ManagedBar lockBar(LoginUser actor, int barId, boolean editingBar) {
+        User user = getActiveOperator(actor);
+        Bar bar = barMapper.selectOne(new LambdaQueryWrapper<Bar>()
+                .eq(Bar::getBarId, barId).last(editingBar ? "FOR UPDATE" : "FOR SHARE"));
+        return new ManagedBar(bar, new ModerationChange(actor, resolveRole(user, bar), barId));
+    }
+
+    private OperatorRole resolveRole(User user, Bar bar) {
         if (bar == null) {
             throw new BusinessException(ErrorCode.BAR_NOT_FOUND);
         }
@@ -33,7 +46,7 @@ public class ModerationPermissionService {
         if (Integer.valueOf(1).equals(user.getRole())) {
             return OperatorRole.ADMIN;
         }
-        if (!Integer.valueOf(1).equals(bar.getStatus()) || !loginUser.userId().equals(bar.getCreateId())) {
+        if (!Integer.valueOf(1).equals(bar.getStatus()) || !user.getUserId().equals(bar.getCreateId())) {
             throw new BusinessException(ErrorCode.NO_PERMISSION);
         }
         return OperatorRole.BAR_OWNER;

@@ -14,7 +14,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
@@ -30,22 +29,7 @@ public class ProfileService {
         if (profileMapper.getProfile(user) == null) {
             throw new BusinessException(ErrorCode.USER_NOT_FOUND);
         }
-        String avatarUrl = null; // null 表示保留数据库中的原头像
-        if (avatar != null) {
-            if (avatar.isEmpty()) {
-                throw new BusinessException(ErrorCode.AVATAR_EMPTY);
-            }
-            if (avatar.getSize() > 2L * 1024 * 1024) {
-                throw new BusinessException(ErrorCode.UPLOAD_TOO_LARGE);
-            }
-            String contentType = avatar.getContentType();
-            if (contentType == null
-                    || !Set.of("image/jpeg", "image/png", "image/webp", "image/gif")
-                    .contains(contentType)) {
-                throw new BusinessException(ErrorCode.AVATAR_TYPE_UNSUPPORTED);
-            }
-            avatarUrl = aliOSSUtils.upload(avatar);
-        }
+        String avatarUrl = avatar == null ? null : aliOSSUtils.uploadAvatar(avatar);
 
         int rows = profileMapper.updateProfile(
                 userid, profile.getUsername(), profile.getBio(),
