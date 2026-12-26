@@ -3,6 +3,8 @@ package org.example.onlinechat.admin.service;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
 import org.example.onlinechat.admin.mapper.ModerationLogMapper;
+import org.example.onlinechat.admin.mapper.ModerationQueryMapper;
+import org.example.onlinechat.admin.pojo.dto.ModerationQuery;
 import org.example.onlinechat.admin.pojo.dto.ModerationStatusDto;
 import org.example.onlinechat.admin.pojo.dto.UpdateBarDto;
 import org.example.onlinechat.config.AliOSSUtils;
@@ -77,7 +79,7 @@ class ModerationContentMySqlTests {
         var session = new SqlSessionTemplate(factory.getObject());
         context = new AnnotationConfigApplicationContext();
         for (var type : List.of(ModerationLogMapper.class, BarMapper.class, UserMapper.class,
-                PostMapper.class, CommentMapper.class)) {
+                PostMapper.class, CommentMapper.class, ModerationQueryMapper.class)) {
             session.getConfiguration().addMapper(type);
             context.getBeanFactory().registerSingleton(type.getSimpleName(), session.getMapper(type));
         }
@@ -91,7 +93,8 @@ class ModerationContentMySqlTests {
         });
         context.registerBean(ObjectMapper.class, () -> new ObjectMapper());
         context.register(Transactions.class, ModerationPermissionService.class, ModerationLogService.class,
-                BarModerationService.class, PostModerationService.class, CommentModerationService.class);
+                BarModerationService.class, PostModerationService.class, CommentModerationService.class,
+                ModerationQueryService.class);
         context.refresh();
         bars = context.getBean(BarModerationService.class);
     }
@@ -244,6 +247,49 @@ class ModerationContentMySqlTests {
         assertCounts(2, 0);
         assertEquals(1, number("SELECT moderation_status FROM comment WHERE comment_id=22"));
         assertEquals(0, number("SELECT COUNT(*) FROM moderation_log"));
+    }
+
+    @Test
+    void listsAreScopedBeforePaginationAndHiddenTextIsNotSearchable() {
+        var query = context.getBean(ModerationQueryService.class);
+        var global = new ModerationQuery(null, null, null, null, null, null);
+        var local = new ModerationQuery(1, 7, null, null, null, null);
+        assertThrows(BusinessException.class, () -> query.bars(owner, local));
+        assertThrows(BusinessException.class, () -> query.posts(owner, global));
+        assertThrows(BusinessException.class, () -> query.comments(outsider, local));
+        assertThrows(BusinessException.class, () -> query.logs(outsider, local));
+        assertEquals(2, query.bars(admin, global).getTotal());
+        prepareThread();
+        assertNull(query.posts(owner, local).getRecords().getFirst().title());
+        assertNull(query.comments(owner, local).getRecords().getFirst().content());
+        assertEquals(0, query.posts(admin, new ModerationQuery(1, null, null, "text", null, null)).getTotal());
+        db.update("UPDATE post SET status=1 WHERE post_id=12");
+        for (int i=1; i<=21; i++) {
+            db.update("INSERT INTO post(post_id,bar_id,author_id,title,content) VALUES(?,7,3,'100%','sample')", i+30);
+        }
+        db.update("INSERT INTO post(post_id,bar_id,author_id,title,content) VALUES(99,8,2,'100%','sample')");
+        var second = query.posts(owner, new ModerationQuery(2, 7, 1, "%", null, null));
+        assertEquals(21, second.getTotal());
+        assertEquals(1, second.getRecords().size());
+        assertEquals("other", second.getRecords().getFirst().authorName());
+        assertEquals(23, query.posts(admin, global).getTotal());
+        context.getBean(CommentModerationService.class).updateStatus(22, block, admin);
+        var child = query.comments(owner, new ModerationQuery(1, 7, 0, "child", 12, null));
+        assertEquals(1, child.getTotal());
+        assertEquals(21, child.getRecords().getFirst().rootId());
+        assertEquals("child", child.getRecords().getFirst().content());
+        bars.updateStatus(8, block, admin);
+        assertEquals(2, query.logs(admin, global).getTotal());
+        assertEquals(1, query.logs(owner, local).getTotal());
+        var log = query.logs(owner, new ModerationQuery(1, 7, null, "reason", null, 31)).getRecords().getFirst();
+        assertEquals("admin", log.operatorName());
+        assertEquals(22L, log.targetId());
+        assertTrue(log.beforeValue().contains("moderationStatus"));
+        assertEquals("first", log.barName());
+        bars.updateStatus(7, block, admin);
+        assertThrows(BusinessException.class, () -> query.posts(owner, local));
+        assertThrows(BusinessException.class, () -> query.logs(owner, local));
+        assertEquals(22, query.posts(admin, local).getTotal());
     }
 
     @Test
