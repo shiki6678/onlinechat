@@ -1,0 +1,129 @@
+package org.example.onlinechat.admin.service;
+
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
+import org.example.onlinechat.admin.mapper.ModerationLogMapper;
+import org.example.onlinechat.admin.pojo.dto.ModerationStatusDto;
+import org.example.onlinechat.bar.mapper.BarMapper;
+import org.example.onlinechat.common.LoginUser;
+import org.example.onlinechat.common.exception.BusinessException;
+import org.example.onlinechat.common.exception.ErrorCode;
+import org.example.onlinechat.config.MybatisPlusConfig;
+import org.example.onlinechat.user.mapper.UserMapper;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.mybatis.spring.SqlSessionTemplate;
+import org.springframework.boot.env.YamlPropertySourceLoader;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.core.env.StandardEnvironment;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
+import org.springframework.transaction.annotation.EnableTransactionManagement;
+import tools.jackson.databind.ObjectMapper;
+
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@EnabledIfSystemProperty(named = "verify.mysql", matches = "true")
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+class ModerationContentMySqlTests {
+    @EnableTransactionManagement
+    static class Transactions {}
+
+    private final LoginUser admin = new LoginUser(1, 1);
+    private final LoginUser owner = new LoginUser(2);
+    private final LoginUser outsider = new LoginUser(3);
+    private final ModerationStatusDto block = new ModerationStatusDto(0, "reason");
+    private final ModerationStatusDto restore = new ModerationStatusDto(1, null);
+    private final List<String> tables = List.of("moderation_log", "comment", "post", "bar", "user");
+    private Connection connection;
+    private JdbcTemplate db;
+    private AnnotationConfigApplicationContext context;
+    private BarModerationService bars;
+
+    @BeforeAll
+    void start() throws Exception {
+        var env = new StandardEnvironment();
+        new YamlPropertySourceLoader().load("test", new ClassPathResource("application.yml"))
+                .forEach(env.getPropertySources()::addLast);
+        connection = DriverManager.getConnection(env.getRequiredProperty("spring.datasource.url"),
+                env.getRequiredProperty("spring.datasource.username"), env.getProperty("spring.datasource.password", ""));
+        var source = new SingleConnectionDataSource(connection, true);
+        db = new JdbcTemplate(source);
+        for (String table : tables) {
+            db.execute("CREATE TEMPORARY TABLE audit_template LIKE " + table);
+            db.execute("CREATE TEMPORARY TABLE " + table + " LIKE audit_template");
+            db.execute("DROP TEMPORARY TABLE audit_template");
+            assertTrue(db.queryForMap("SHOW CREATE TABLE " + table).get("Create Table")
+                    .toString().contains("CREATE TEMPORARY TABLE"));
+        }
+
+        var factory = new MybatisSqlSessionFactoryBean();
+        factory.setDataSource(source);
+        factory.setPlugins(new MybatisPlusConfig().mybatisPlusInterceptor());
+        factory.setConfiguration(new MybatisConfiguration());
+        var session = new SqlSessionTemplate(factory.getObject());
+        context = new AnnotationConfigApplicationContext();
+        for (var type : List.of(ModerationLogMapper.class, BarMapper.class, UserMapper.class)) {
+            session.getConfiguration().addMapper(type);
+            context.getBeanFactory().registerSingleton(type.getSimpleName(), session.getMapper(type));
+        }
+        context.registerBean(DataSourceTransactionManager.class, () -> new DataSourceTransactionManager(source));
+        context.registerBean(ObjectMapper.class, () -> new ObjectMapper());
+        context.register(Transactions.class, ModerationPermissionService.class, ModerationLogService.class,
+                BarModerationService.class);
+        context.refresh();
+        bars = context.getBean(BarModerationService.class);
+    }
+
+    @AfterAll
+    void close() throws Exception {
+        if (context != null) context.close();
+        if (connection != null) connection.close();
+    }
+
+    @BeforeEach
+    void reset() {
+        for (String table : tables) db.update("DELETE FROM " + table);
+        db.update("""
+                INSERT INTO user(user_id,email,username,password,role) VALUES
+                (1,'a@test.invalid','admin','x',1),(2,'b@test.invalid','owner','x',0),(3,'c@test.invalid','other','x',0)
+                """);
+        db.update("INSERT INTO bar(bar_id,bar_name,create_id,status) VALUES(7,'first',2,1),(8,'second',3,1)");
+        db.update("INSERT INTO post(post_id,bar_id,author_id,title,content,status) VALUES(12,7,3,'test','text',2)");
+    }
+
+    private int number(String sql) {
+        return db.queryForObject(sql, Integer.class);
+    }
+
+    private void failLog(Runnable operation) {
+        db.execute("ALTER TABLE moderation_log ADD UNIQUE KEY reject_duplicate(target_id)");
+        try {
+            assertThrows(DuplicateKeyException.class, operation::run);
+        } finally {
+            db.execute("ALTER TABLE moderation_log DROP INDEX reject_duplicate");
+        }
+    }
+
+    @Test
+    void onlyAdminCanBlockBarAndFailedRestoreRollsBack() {
+        assertEquals(ErrorCode.NO_PERMISSION, assertThrows(BusinessException.class,
+                () -> bars.updateStatus(7, block, owner)).getErrorCode());
+        bars.updateStatus(7, block, admin);
+        bars.updateStatus(7, block, admin);
+        assertEquals(1, number("SELECT COUNT(*) FROM moderation_log WHERE action_type=12 AND operator_role=2"));
+        assertEquals(1, number("SELECT moderation_status FROM post"));
+        failLog(() -> bars.updateStatus(7, restore, admin));
+        assertEquals(0, number("SELECT status FROM bar WHERE bar_id=7"));
+        bars.updateStatus(7, restore, admin);
+        assertEquals(1, number("SELECT status FROM bar WHERE bar_id=7"));
+        assertEquals(2, number("SELECT COUNT(*) FROM moderation_log"));
+    }
+}

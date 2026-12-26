@@ -58,7 +58,7 @@ public class ModerationPermissionService {
 
         User user = userMapper.selectOne(new LambdaQueryWrapper<User>()
                 .select(User::getUserId, User::getStatus, User::getRole)
-                .eq(User::getUserId, loginUser.userId()));
+                .eq(User::getUserId, loginUser.userId()).last("FOR SHARE"));
         if (user == null || !role.equals(user.getRole())) {
             throw new BusinessException(ErrorCode.AUTH_REQUIRED);
         }
