@@ -1,15 +1,20 @@
 # 帖子详情可见性、隐藏、恢复公开与永久删除
 
-更新日期：2026-12-09。记录帖子详情与作者操作契约；恢复公开先交付后端，前端单独 review 接入。
-
 ## 状态与读取范围
 
-| 帖子状态 | 游客/其他用户 GET 详情 | 作者本人 GET 详情 |
-| --- | --- | --- |
-| 0 管理员屏蔽 | 404 | 404 |
-| 1 正常/公开 | 200 | 200 |
-| 2 隐藏 | 404 | 200 |
-| 其他值或 null | 404 | 404 |
+`post.status` 保存作者选择的公开范围，`post.moderation_status` 和 `bar.status` 分别表示帖子与吧的管理状态。管理状态为 1 表示正常，0 表示屏蔽。普通接口对管理员和吧主同样执行下表规则。
+
+| 状态 | 游客和非作者 GET 详情 | 作者 GET 详情 | 首页、吧内和搜索 |
+| --- | --- | --- | --- |
+| 吧和帖子正常，作者公开（status=1） | 200 | 200 | 展示 |
+| 吧和帖子正常，作者隐藏（status=2） | 404 | 200 | 不展示 |
+| 帖子被屏蔽 | 404 | 404 | 不展示 |
+| 吧被屏蔽或不存在 | 404 | 404 | 吧内列表返回 404，其他列表不展示 |
+| 作者状态未知或为空 | 404 | 404 | 不展示 |
+
+个人主页、我的点赞、评论读取和通知目标按当前访问者能否查看帖子详情判断。隐藏帖仅作者可读，不能新增评论、点赞或取消点赞。通知还会校验接收者和关联评论。目标不可用时保留通知及已读状态，不返回跳转参数或内容。
+
+当帖子和吧同时被屏蔽时，只解除其中一处不会恢复访问。两处都解封后仍保留原有作者状态、点赞关系和评论。作者只能在帖子与吧均正常时编辑、隐藏、恢复或永久删除。写操作在事务中对吧加共享锁，以下 SQL 展示帖子行的写入条件。
 
 本人判定来自 `@AuthenticationPrincipal LoginUser` 的 ID 与帖子 authorId 的值相等比较，不接受查询参数指定当前访问者。查询允许游客经过安全过滤链，含身份相关结果的响应沿用 `Cache-Control: no-store`。
 
@@ -32,7 +37,7 @@ PATCH /post/12
 ```sql
 UPDATE post
 SET status = 2
-WHERE post_id = ? AND author_id = ? AND status = 1;
+WHERE post_id = ? AND author_id = ? AND status = 1 AND moderation_status = 1;
 ```
 
 MyBatis-Plus 使用 `update(null, wrapper)`，不回写整条实体；检查影响行数为 1，避免并发状态变化被覆盖或误报成功。保持原有错误约定：未登录 401（缺少 CSRF 也可能先返回 403），非作者 403 NO_PERMISSION，不存在/不可见/已隐藏返回 404 POST_NOT_FOUND，条件更新未成功返回 500 UPDATE_FAILED。
@@ -50,7 +55,7 @@ PATCH /post/12/restore
 ```sql
 UPDATE post
 SET status = 1
-WHERE post_id = ? AND author_id = ? AND status = 2;
+WHERE post_id = ? AND author_id = ? AND status = 2 AND moderation_status = 1;
 ```
 
 使用 `update(null, wrapper)` 只更新状态，要求影响行数为1。成功返回 `{code: 1, msg: "success", data: null}`；正文及其他字段保留，游客/他人随后可以读取详情和公开列表。作者重新查询详情时 canHide=true、canRestore=false、canDelete=true。
@@ -64,9 +69,7 @@ WHERE post_id = ? AND author_id = ? AND status = 2;
 | 409 | POST_STATE_CONFLICT | 已经公开，或条件更新时状态/记录发生变化，需刷新后重试 |
 | 500 | UPDATE_FAILED 等 | 非预期的更新结果或数据库错误 |
 
-管理员屏蔽0不能恢复，其他状态和null也不能恢复。更新前是隐藏帖、执行时已被管理员屏蔽或被删除，会因 status=2 条件不满足而拒绝，不覆盖新状态。重复恢复不会再次更新或报告新的成功。按钮权限只控制展示，接口独立执行这些校验。
-
-恢复公开的后端步骤已提交推送；前端恢复按钮与确认、成功刷新及错误处理已接入，用户已 review 通过并授权提交推送。不通过真实业务数据验证写入。
+恢复公开只改变作者状态。如果校验后帖子被屏蔽或删除，条件更新不再匹配，接口返回冲突。重复恢复不会更新记录。
 
 ## 永久删除操作
 
@@ -77,7 +80,8 @@ DELETE /post/12
 无请求体，需要 Session 和 CSRF。`PostService.deletePost` 校验帖子 ID、会话身份、帖子存在及作者归属，再执行：
 
 ```sql
-DELETE FROM post WHERE post_id = ? AND author_id = ?;
+DELETE FROM post WHERE post_id = ? AND author_id = ?
+  AND status IN (1, 2) AND moderation_status = 1;
 ```
 
 使用 `PostMapper.delete(wrapper)`，当前实体和配置未启用逻辑删除，因此直接移除对应行，不写任何删除状态。删除按作者归属校验，不依赖前端权限字段或请求中的 authorId；不返回被删正文，也不扩大屏蔽帖的读取范围。仅删除指定帖子，不批量删除同作者的其他帖子，不批量清理历史数据。
@@ -96,7 +100,17 @@ PATCH 返回 404 时重新读取：此前已隐藏的帖子仍对作者可见，
 
 恢复公开使用 restorePost、useRestorePost 和 RestorePostDialog。仅确认登录的作者且隐藏详情 canRestore=true 时启用，确认框说明所有用户都可以查看；成功后原地 GET 最新详情及权限，允许再次隐藏。恢复、隐藏和永久删除互斥；刷新失败只重试 GET，409 只查询最新状态，不自动重放 PATCH。返回吧/主页时列表重新挂载查询。账号、目标和路由变化使旧恢复响应失效，等待 CSRF 时的变化会取消未发送请求。
 
-## 验证
+## 跨入口回归
+
+在后端项目目录运行以下命令。测试使用 MySQL 连接级临时表和随机前缀的 Redis 键，需要开发环境的数据库连接配置及本机 Redis。
+
+```powershell
+mvn test "-Dverify.likes=true" "-Dtest=PostLikeIntegrationTests"
+```
+
+`VisibilityRegression` 对同一篇帖子检查首页两种排序、搜索、吧内列表、个人主页、我的点赞、详情、评论和消息目标，并验证先后解除两层屏蔽后只有作者可以恢复公开。
+
+## 历史验证记录
 
 永久删除阶段的 `PostVisibilityTests` 从20项扩展到32项，通过真实 Controller、Service 和安全链配合内存 Mapper，补充物理移除、指定帖子/作者范围、权限、参数/CSRF、重复/并发删除与后续详情404；当时7个后端测试类共93项通过。未更改依赖，沿用 JDK 25 的现有 Mockito agent 预加载方式。
 

@@ -9,11 +9,15 @@ import org.example.onlinechat.user.mapper.UserMapper;
 import org.example.onlinechat.common.exception.BusinessException;
 import org.example.onlinechat.common.exception.ErrorCode;
 import org.example.onlinechat.notification.mapper.NotificationMapper;
+import org.example.onlinechat.notification.service.NotificationInboxService;
 import org.example.onlinechat.notification.service.NotificationService;
+import org.example.onlinechat.search.service.SearchService;
 import org.example.onlinechat.post.mapper.PostLikeMapper;
 import org.example.onlinechat.post.mapper.PostMapper;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mybatis.spring.SqlSessionTemplate;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.StandardEnvironment;
@@ -33,7 +37,6 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.mock;
 
 /** 仅使用单连接临时表和带随机前缀的 Redis 键，不向业务表写入数据。 */
 @EnabledIfSystemProperty(named = "verify.likes", matches = "true")
@@ -47,7 +50,7 @@ class PostLikeIntegrationTests {
     private static StringRedisTemplate redis;
     private static PostLikeService service;
     private static PostService posts;
-    private static PostLikeMapper likeMapper;
+    private static SqlSessionTemplate session;
     private static UserLikedPostService likedPosts;
 
     @BeforeAll
@@ -59,13 +62,17 @@ class PostLikeIntegrationTests {
                 env.getRequiredProperty("spring.datasource.username"), env.getProperty("spring.datasource.password", ""));
         var source = new SingleConnectionDataSource(connection, true);
         db = new JdbcTemplate(source);
-        for (String table : List.of("post", "post_like", "notifications", "bar")) {
+        for (String table : List.of("post", "post_like", "notifications", "bar", "user", "comment")) {
             db.execute("CREATE TEMPORARY TABLE like_test_template LIKE " + table);
             db.execute("CREATE TEMPORARY TABLE " + table + " LIKE like_test_template");
             db.execute("DROP TEMPORARY TABLE like_test_template");
             assertTrue(db.queryForMap("SHOW CREATE TABLE " + table).get("Create Table")
                     .toString().contains("CREATE TEMPORARY TABLE"));
         }
+        db.update("""
+                INSERT INTO user(user_id,email,username,password,status) VALUES
+                (3,'author@example.invalid','author','test',1),(4,'reader@example.invalid','reader','test',1)
+                """);
         var config = new MybatisConfiguration();
         config.setMapUnderscoreToCamelCase(true);
         var bean = new MybatisSqlSessionFactoryBean();
@@ -80,8 +87,10 @@ class PostLikeIntegrationTests {
         config.addMapper(PostMapper.class);
         config.addMapper(PostLikeMapper.class);
         config.addMapper(NotificationMapper.class);
-        var session = new SqlSessionTemplate(bean.getObject());
-        likeMapper = session.getMapper(PostLikeMapper.class);
+        config.addMapper(UserMapper.class);
+        config.addMapper(CommentMapper.class);
+        session = new SqlSessionTemplate(bean.getObject());
+        var likeMapper = session.getMapper(PostLikeMapper.class);
         factory = new LettuceConnectionFactory("localhost", 6379);
         factory.afterPropertiesSet();
         redis = new StringRedisTemplate(factory);
@@ -93,14 +102,13 @@ class PostLikeIntegrationTests {
                 new TransactionTemplate(new DataSourceTransactionManager(source)),
                 new NotificationService(session.getMapper(NotificationMapper.class)));
         posts = new PostService(session.getMapper(PostMapper.class), session.getMapper(BarMapper.class),
-                mock(UserMapper.class), mock(CommentMapper.class), session.getMapper(PostLikeMapper.class));
-        var bars = mock(BarMapper.class);
-        org.mockito.Mockito.when(bars.selectList(org.mockito.Mockito.any())).thenReturn(List.of());
-        likedPosts = new UserLikedPostService(redis, session.getMapper(PostMapper.class), bars);
+                session.getMapper(UserMapper.class), session.getMapper(CommentMapper.class), likeMapper);
+        likedPosts = new UserLikedPostService(redis, session.getMapper(PostMapper.class), session.getMapper(BarMapper.class));
     }
 
     @BeforeEach
     void reset() {
+        db.update("DELETE FROM comment");
         db.update("DELETE FROM notifications");
         db.update("DELETE FROM post_like");
         db.update("DELETE FROM post");
@@ -315,6 +323,98 @@ class PostLikeIntegrationTests {
         db.update("UPDATE post SET like_count=1");
         service.postLike(USER, 12, 0);
         check(0, 2, 0);
+    }
+
+    // 同一篇帖子的不同入口必须遵循相同的管理状态，作者隐藏和管理屏蔽互不覆盖。
+    @Nested
+    class VisibilityRegression {
+        private final LoginUser reader = new LoginUser(4);
+        private final PostMapper postMapper = session.getMapper(PostMapper.class);
+        private final BarMapper bars = session.getMapper(BarMapper.class);
+        private final UserMapper users = session.getMapper(UserMapper.class);
+        private final CommentMapper comments = session.getMapper(CommentMapper.class);
+        private final NotificationMapper notifications = session.getMapper(NotificationMapper.class);
+        private final PostListLikeService likes = new PostListLikeService(session.getMapper(PostLikeMapper.class));
+        private final RecommendService home = new RecommendService(postMapper, users, bars, likes);
+        private final SearchService search = new SearchService(postMapper, users, bars, likes);
+        private final UserPostService profile = new UserPostService(users, postMapper, bars, likes);
+        private final BarPostService feed = new BarPostService(bars, postMapper, users, likes);
+        private final NotificationInboxService inbox = new NotificationInboxService(notifications, users, postMapper, comments);
+        private final CommentService discussion = new CommentService(comments, postMapper, users,
+                new NotificationService(notifications), bars);
+
+        @BeforeEach
+        void prepareDiscussion() {
+            service.postLike(USER, 12, 1);
+            service.postLike(reader, 12, 1);
+            db.update("INSERT INTO comment(post_id,author_id,content) VALUES(12,4,'reply')");
+            db.update("UPDATE post SET `count`=1 WHERE post_id=12");
+        }
+
+        @ParameterizedTest(name = "作者状态 {0}，帖子管理状态 {1}，吧状态 {2}")
+        @CsvSource({
+                "1,1,1,true,true",
+                "2,1,1,false,true",
+                "1,0,1,false,false",
+                "2,0,1,false,false",
+                "1,1,0,false,false",
+                "2,1,0,false,false",
+                "1,0,0,false,false"
+        })
+        void samePostAcrossEntries(int status, int moderation, int barStatus, boolean visible, boolean ownerVisible) {
+            db.update("UPDATE post SET status=?, moderation_status=? WHERE post_id=12", status, moderation);
+            db.update("UPDATE bar SET status=? WHERE bar_id=7", barStatus);
+            int publicCount = visible ? 1 : 0;
+            assertEquals(publicCount, home.getRecommend(1, "hot", null).getTotal());
+            assertEquals(publicCount, home.getRecommend(1, "latest", USER).getTotal());
+            assertEquals(publicCount, search.getPostSearch("test", 1, USER).getTotal());
+            if (barStatus == 1) {
+                assertEquals(publicCount, feed.getBarPosts(7, 1, USER).getTotal());
+            } else {
+                assertEquals(ErrorCode.BAR_NOT_FOUND, assertThrows(BusinessException.class,
+                        () -> feed.getBarPosts(7, 1, USER)).getErrorCode());
+            }
+            assertAccess(USER, ownerVisible);
+            assertAccess(reader, visible);
+            assertAccess(new LoginUser(4, 1), visible);
+            var notice = inbox.list(USER, 1, "like").getRecords().getFirst();
+            assertEquals(ownerVisible, notice.isTargetAvailable());
+            assertEquals(ownerVisible ? "test" : null, notice.getPostTitle());
+            assertEquals(1, inbox.unreadCount(USER));
+            check(1, 1, 2);
+        }
+
+        private void assertAccess(LoginUser viewer, boolean allowed) {
+            assertEquals(allowed ? 1 : 0, profile.getUserPosts(3, 1, viewer).getTotal());
+            assertEquals(allowed ? 1 : 0, likedPosts.getLikes(1, viewer).getTotal());
+            if (allowed) {
+                assertTrue(posts.getPostDetail(12, viewer).getLiked());
+                assertEquals(1, discussion.getPostComments(1, 12, viewer).getTotal());
+            } else {
+                assertEquals(ErrorCode.POST_NOT_FOUND, assertThrows(BusinessException.class,
+                        () -> posts.getPostDetail(12, viewer)).getErrorCode());
+                assertEquals(ErrorCode.POST_NOT_FOUND, assertThrows(BusinessException.class,
+                        () -> discussion.getPostComments(1, 12, viewer)).getErrorCode());
+            }
+        }
+
+        @Test
+        void liftingBothBlocksPreservesHiddenStateAndLikesUntilAuthorRestores() {
+            posts.hidePost(12, USER);
+            db.update("UPDATE post SET moderation_status=0 WHERE post_id=12");
+            db.update("UPDATE bar SET status=0 WHERE bar_id=7");
+            assertAccess(USER, false);
+            db.update("UPDATE post SET moderation_status=1 WHERE post_id=12");
+            assertAccess(USER, false);
+            db.update("UPDATE bar SET status=1 WHERE bar_id=7");
+            assertAccess(USER, true);
+            assertAccess(reader, false);
+            assertFalse(posts.getPostDetail(12, USER).getCanLike());
+            posts.restorePost(12, USER);
+            assertAccess(reader, true);
+            assertEquals(1, inbox.unreadCount(USER));
+            check(1, 1, 2);
+        }
     }
 
     @Test
