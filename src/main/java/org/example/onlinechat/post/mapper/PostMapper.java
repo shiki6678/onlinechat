@@ -15,15 +15,18 @@ public interface PostMapper extends BaseMapper<Post> {
             """)
     int editContent(@Param("postId") Integer postId, @Param("userId") Integer userId, @Param("title") String title, @Param("content") String content);
 
-    @Select("SELECT status FROM post WHERE post_id = #{postId}")
-    Integer findStatus(@Param("postId") Integer postId);
-
-    @Select("SELECT status FROM post WHERE post_id = #{postId} FOR SHARE")
-    Integer readStatusForShare(@Param("postId") Integer postId);
+    // 计数会更新帖子，直接获取写锁避免共享锁升级；同吧不同帖的点赞可并行。
+    @Select("""
+            SELECT p.author_id
+            FROM post p JOIN bar b ON b.bar_id = p.bar_id
+            WHERE p.post_id = #{postId} AND p.status = 1 AND p.moderation_status = 1 AND b.status = 1
+            FOR UPDATE OF p FOR SHARE OF b
+            """)
+    Integer lockLikeablePost(@Param("postId") Integer postId);
 
     @Update("""
             UPDATE post SET like_count = like_count + #{delta}
-            WHERE post_id = #{postId} AND status = 1
+            WHERE post_id = #{postId} AND status = 1 AND moderation_status = 1
               AND (#{delta} = 1 OR (#{delta} = -1 AND like_count > 0))
             """)
     int updateLikeCount(@Param("postId") Integer postId, @Param("delta") int delta);
@@ -40,11 +43,4 @@ public interface PostMapper extends BaseMapper<Post> {
               AND (status = 1 OR (status = 2 AND author_id = #{userId}))
             """)
     int decrementCommentCount(@Param("postId") Integer postId, @Param("userId") Integer userId);
-
-    @Select("""
-            SELECT author_id
-            FROM post
-            WHERE post_id = #{postId}
-            """)
-    Integer findAuthorId(Integer postId);
 }

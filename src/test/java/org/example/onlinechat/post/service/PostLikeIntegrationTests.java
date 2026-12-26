@@ -7,6 +7,7 @@ import org.example.onlinechat.bar.mapper.BarMapper;
 import org.example.onlinechat.post.mapper.CommentMapper;
 import org.example.onlinechat.user.mapper.UserMapper;
 import org.example.onlinechat.common.exception.BusinessException;
+import org.example.onlinechat.common.exception.ErrorCode;
 import org.example.onlinechat.notification.mapper.NotificationMapper;
 import org.example.onlinechat.notification.service.NotificationService;
 import org.example.onlinechat.post.mapper.PostLikeMapper;
@@ -65,7 +66,6 @@ class PostLikeIntegrationTests {
             assertTrue(db.queryForMap("SHOW CREATE TABLE " + table).get("Create Table")
                     .toString().contains("CREATE TEMPORARY TABLE"));
         }
-        db.update("INSERT INTO bar(bar_id,bar_name,create_id,status) VALUES(7,'visible',3,1),(8,'blocked',3,0)");
         var config = new MybatisConfiguration();
         config.setMapUnderscoreToCamelCase(true);
         var bean = new MybatisSqlSessionFactoryBean();
@@ -104,6 +104,8 @@ class PostLikeIntegrationTests {
         db.update("DELETE FROM notifications");
         db.update("DELETE FROM post_like");
         db.update("DELETE FROM post");
+        db.update("DELETE FROM bar");
+        db.update("INSERT INTO bar(bar_id,bar_name,create_id,status) VALUES(7,'visible',3,1),(8,'blocked',3,0)");
         db.update("INSERT INTO post(post_id,bar_id,author_id,title,content) VALUES(12,7,3,'test','test')");
     }
 
@@ -232,6 +234,13 @@ class PostLikeIntegrationTests {
         } finally {
             db.execute("ALTER TABLE notifications DROP CHECK chk_test_like_failure");
         }
+        // 上次 Lua 成功、MySQL 回滚。屏蔽期间不能借重试补写关系或发送通知。
+        db.update("UPDATE post SET moderation_status=0");
+        assertLikeAndCancelRejected();
+        assertEquals("1", redis.opsForHash().get(KEYS.get(2), "3"));
+        assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM post_like", Integer.class));
+        assertTrue(notificationKeys().isEmpty());
+        db.update("UPDATE post SET moderation_status=1");
         service.postLike(USER, 12, 1);
         service.postLike(USER, 12, 1);
         check(1, 1, 1);
@@ -313,12 +322,50 @@ class PostLikeIntegrationTests {
         assertThrows(BusinessException.class, () -> service.postLike(null, 12, 1));
         assertThrows(BusinessException.class, () -> service.postLike(USER, 12, 2));
         assertThrows(BusinessException.class, () -> service.postLike(USER, 12, null));
-        for (int status : List.of(0, 2)) {
-            db.update("UPDATE post SET status=?", status);
-            assertThrows(BusinessException.class, () -> service.postLike(USER, 12, 1));
-        }
+        db.update("UPDATE post SET status=2");
+        assertLikeAndCancelRejected();
+        db.update("UPDATE post SET status=1, moderation_status=0");
+        assertLikeAndCancelRejected();
+        db.update("UPDATE post SET moderation_status=1, bar_id=8");
+        assertLikeAndCancelRejected();
+        db.update("UPDATE post SET bar_id=9");
+        assertLikeAndCancelRejected();
         db.update("DELETE FROM post");
-        assertThrows(BusinessException.class, () -> service.postLike(USER, 12, 1));
+        assertLikeAndCancelRejected();
         assertEquals(0L, redis.countExistingKeys(KEYS));
+        assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM post_like", Integer.class));
+        assertTrue(notificationKeys().isEmpty());
+    }
+
+    private void assertLikeAndCancelRejected() {
+        for (int status : List.of(0, 1)) {
+            var failure = assertThrows(BusinessException.class, () -> service.postLike(USER, 12, status));
+            assertEquals(ErrorCode.POST_NOT_FOUND, failure.getErrorCode());
+        }
+    }
+
+    @Test
+    void moderationPreservesExistingLikeUntilCancellationAfterUnblocking() {
+        db.update("UPDATE post SET author_id=4");
+        service.postLike(USER, 12, 1);
+        var score = redis.opsForZSet().score("like:posts:{3}", "12");
+        assertNotNull(score);
+
+        db.update("UPDATE post SET moderation_status=0");
+        assertLikeAndCancelRejected();
+        db.update("UPDATE post SET moderation_status=1");
+        db.update("UPDATE bar SET status=0 WHERE bar_id=7");
+        assertLikeAndCancelRejected();
+        check(1, 1, 1);
+        assertTrue(redis.opsForSet().isMember(KEYS.get(0), "3"));
+        assertEquals("1", redis.opsForValue().get(KEYS.get(1)));
+        assertEquals("1", redis.opsForHash().get(KEYS.get(2), "3"));
+        assertEquals(score, redis.opsForZSet().score("like:posts:{3}", "12"));
+
+        db.update("UPDATE bar SET status=1 WHERE bar_id=7");
+        service.postLike(USER, 12, 0);
+        check(0, 2, 0);
+        assertNull(redis.opsForZSet().score("like:posts:{3}", "12"));
+        assertEquals(List.of("LIKE:3:12:1"), notificationKeys());
     }
 }

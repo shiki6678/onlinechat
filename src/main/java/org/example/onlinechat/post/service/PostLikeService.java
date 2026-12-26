@@ -40,29 +40,38 @@ public class PostLikeService {
         if (userId <= 0 || postId == null || postId <= 0 || status == null || (status != 0 && status != 1)) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED);
         }
-        if (!Integer.valueOf(1).equals(postMapper.findStatus(postId))) {
-            throw new BusinessException(ErrorCode.POST_NOT_FOUND);
-        }
+        transactionTemplate.executeWithoutResult(tx -> {
+            // 先确认帖子和吧均可访问，锁持有到关系、计数和通知一起提交。
+            Integer authorId = postMapper.lockLikeablePost(postId);
+            if (authorId == null) {
+                throw new BusinessException(ErrorCode.POST_NOT_FOUND);
+            }
+            long version = applyLikeToRedis(postId, userId, status);
+            // 从未点过赞时首次取消，无需创建空关系。
+            if (version > 0) {
+                syncLikeToDatabase(postId, userId, status, version, authorId);
+            }
+        });
+    }
 
+    private long applyLikeToRedis(Integer postId, Integer userId, int status) {
         List<String> keys = List.of(
                 RedisCommonString.USER_LIKE_KEY.taggedKey(postId),
                 RedisCommonString.POST_LIKE_KEY.taggedKey(postId),
                 RedisCommonString.POST_LIKE_VERSION_KEY.taggedKey(postId),
                 RedisCommonString.USER_LIKED_POSTS_KEY.taggedKey(userId));
         List<?> result = stringRedisTemplate.execute(
-                POST_LIKE_SCRIPT, keys, userId.toString(), status.toString(), postId.toString());
+                POST_LIKE_SCRIPT, keys, userId.toString(), Integer.toString(status), postId.toString());
         if (result == null || result.size() != 3 || !(result.get(0) instanceof Long delta)
                 || !(result.get(1) instanceof Long count) || !(result.get(2) instanceof Long version)
                 || count < 0 || version < 0 || (delta != 0 && delta != 2 * status - 1)
                 || (version == 0 && (delta != 0 || status != 0))) {
             throw new BusinessException(ErrorCode.UPDATE_FAILED);
         }
-        // 从未点过赞时首次取消，无需创建空关系。
-        if (version == 0) return;
-        transactionTemplate.executeWithoutResult(tx -> syncLikeToDatabase(postId, userId, status, version));
+        return version;
     }
 
-    private void syncLikeToDatabase(Integer postId, Integer userId, int status, long version) {
+    private void syncLikeToDatabase(Integer postId, Integer userId, int status, long version, Integer authorId) {
         postLikeMapper.initLike(postId, userId);
         PostLike old = postLikeMapper.getLikeForUpdate(postId, userId);
         if (old == null) throw new BusinessException(ErrorCode.UPDATE_FAILED);
@@ -73,22 +82,12 @@ public class PostLikeService {
         if (postLikeMapper.updateLikeStatus(postId, userId, status, version) != 1) {
             throw new BusinessException(ErrorCode.UPDATE_FAILED);
         }
-        if (dbDelta == 0) {
-            // 仅推进版本也要确认帖子仍公开。
-            if (!Integer.valueOf(1).equals(postMapper.readStatusForShare(postId))) {
-                throw new BusinessException(ErrorCode.POST_STATE_CONFLICT);
-            }
-            return;
-        }
+        if (dbDelta == 0) return;
         if (postMapper.updateLikeCount(postId, dbDelta) != 1) {
             throw new BusinessException(ErrorCode.POST_STATE_CONFLICT);
         }
         // 重试落库时 Lua 的 delta 可能为 0，按 MySQL 实际的 0 → 1 变化发送通知。
         if (dbDelta == 1) {
-            Integer authorId = postMapper.findAuthorId(postId);
-            if (authorId == null) {
-                throw new BusinessException(ErrorCode.POST_NOT_FOUND);
-            }
             notificationService.notifyPostLike(userId, authorId, postId, version);
         }
     }
