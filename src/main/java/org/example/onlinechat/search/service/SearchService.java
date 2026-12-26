@@ -72,6 +72,7 @@ public class SearchService {
         String pattern = buildSearchPattern(keyword, page);
         LambdaQueryWrapper<Bar> wrapper = new LambdaQueryWrapper<Bar>()
                 .select(Bar::getBarId, Bar::getBarName, Bar::getBarAvatar, Bar::getBarBio)
+                .eq(Bar::getStatus, 1)
                 .apply("bar_name LIKE {0} ESCAPE '!'", pattern)
                 .orderByDesc(Bar::getCreateTime, Bar::getBarId);
         Page<Bar> results = barMapper.selectPage(new Page<>(page, 20), wrapper);

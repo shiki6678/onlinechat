@@ -8,6 +8,7 @@ import org.example.onlinechat.common.LoginUser;
 import org.example.onlinechat.bar.mapper.BarMapper;
 import org.example.onlinechat.common.exception.BusinessException;
 import org.example.onlinechat.common.exception.ErrorCode;
+import org.example.onlinechat.common.utils.ContentVisibility;
 import org.example.onlinechat.config.DefaultAvatarUtils;
 import org.example.onlinechat.post.mapper.PostMapper;
 import org.example.onlinechat.post.pojo.entity.Post;
@@ -17,6 +18,7 @@ import org.example.onlinechat.user.mapper.UserMapper;
 import org.example.onlinechat.user.pojo.entity.User;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Map;
 import java.util.Objects;
@@ -32,6 +34,8 @@ public class BarPostService {
     private final PostMapper postMapper;
     private final UserMapper userMapper;
     private final PostListLikeService listLikes;
+
+    @Transactional(readOnly = true)
     public IPage<GetBarPostsVo> getBarPosts(Integer barId, Integer page, LoginUser loginUser)
     {
          /*
@@ -46,7 +50,7 @@ public class BarPostService {
                     ErrorCode.VALIDATION_FAILED, "页数信息错误");
         }
 
-        if(barMapper.selectById(barId)==null){
+        if (!ContentVisibility.isBarVisible(barMapper.selectById(barId))) {
             throw new BusinessException(ErrorCode.BAR_NOT_FOUND);
         }
         LambdaQueryWrapper<Post> wrapper=new LambdaQueryWrapper<>();
@@ -65,6 +69,7 @@ public class BarPostService {
                 )
                 .eq(Post::getBarId, barId)
                 .eq(Post::getStatus, 1)
+                .eq(Post::getModerationStatus, 1)
                 .orderByDesc(Post::getCreateTime, Post::getPostId);
 
         Page<Post> result=postMapper.selectPage(

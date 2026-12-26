@@ -144,7 +144,8 @@ class SearchControllerTests {
             assertEquals(2, page.getCurrent());
             assertEquals(20, page.getSize());
             String sql = query.getSqlSegment().replaceAll("#\\{[^}]+}", "?").replace(", ", ",");
-            assertEquals("(bar_name LIKE ? ESCAPE '!') ORDER BY create_time DESC,bar_id DESC", sql);
+            assertEquals("(status = ? AND bar_name LIKE ? ESCAPE '!') ORDER BY create_time DESC,bar_id DESC", sql);
+            assertTrue(query.getParamNameValuePairs().containsValue(1));
             assertTrue(query.getParamNameValuePairs().containsValue("%Java!%!_!!%"));
             page.setTotal(22);
             page.setRecords(java.util.List.of(

@@ -8,6 +8,8 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.example.onlinechat.bar.mapper.BarMapper;
 import org.example.onlinechat.bar.pojo.entity.Bar;
+import org.example.onlinechat.common.exception.BusinessException;
+import org.example.onlinechat.common.exception.ErrorCode;
 import org.example.onlinechat.config.DefaultAvatarUtils;
 import org.example.onlinechat.post.mapper.PostMapper;
 import org.example.onlinechat.post.pojo.entity.Post;
@@ -98,8 +100,20 @@ class BarPostServiceTests {
         assertEquals(4294967295L, service.getBarPosts(1, 1, null).getRecords().getFirst().getCount());
     }
 
+    @Test
+    void blockedBarRejectsDirectPostListBeforeLoadingPosts() {
+        Bar bar = new Bar();
+        bar.setStatus(0);
+        when(barMapper.selectById(1)).thenReturn(bar);
+        var ex = assertThrows(BusinessException.class, () -> service.getBarPosts(1, 1, null));
+        assertEquals(ErrorCode.BAR_NOT_FOUND, ex.getErrorCode());
+        verifyNoInteractions(postMapper, userMapper);
+    }
+
     private void stubPage(int current, long total, List<Post> posts) {
-        when(barMapper.selectById(1)).thenReturn(new Bar());
+        Bar bar = new Bar();
+        bar.setStatus(1);
+        when(barMapper.selectById(1)).thenReturn(bar);
         Page<Post> page = new Page<>(current, 20, total);
         page.setRecords(posts);
         when(postMapper.selectPage(any(Page.class), any(Wrapper.class)))

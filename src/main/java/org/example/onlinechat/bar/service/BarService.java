@@ -15,6 +15,7 @@ import org.example.onlinechat.bar.pojo.vo.GetBarDetailVo;
 import org.example.onlinechat.common.LoginUser;
 import org.example.onlinechat.common.exception.BusinessException;
 import org.example.onlinechat.common.exception.ErrorCode;
+import org.example.onlinechat.common.utils.ContentVisibility;
 import org.example.onlinechat.user.mapper.UserMapper;
 import org.example.onlinechat.user.pojo.entity.User;
 import org.springframework.beans.BeanUtils;
@@ -62,7 +63,7 @@ public class BarService {
     public GetBarDetailVo getBarDetail(Integer barId, LoginUser viewer) {
         if (barId == null || barId <= 0) throw new BusinessException(ErrorCode.VALIDATION_FAILED);
         Bar bar = barMapper.selectById(barId);
-        if (bar == null) throw new BusinessException(ErrorCode.BAR_NOT_FOUND);
+        if (!ContentVisibility.isBarVisible(bar)) throw new BusinessException(ErrorCode.BAR_NOT_FOUND);
         return assemble(List.of(bar), activeUserId(viewer)).getFirst();
     }
 
@@ -73,7 +74,7 @@ public class BarService {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED);
         }
         Page<Bar> request = new Page<>(page, PAGE_SIZE);
-        var result = "hot".equals(sort) ? barMapper.hot(request) : barMapper.selectPage(request, newestFirst());
+        var result = "hot".equals(sort) ? barMapper.hot(request) : barMapper.selectPage(request, visibleBarsNewestFirst());
         return toPage(result, activeUserId(viewer));
     }
 
@@ -88,18 +89,22 @@ public class BarService {
     public IPage<GetBarDetailVo> created(Integer page, LoginUser viewer) {
         Integer userId = requireViewer(page, viewer);
         if (userId == null) return new Page<>(page, PAGE_SIZE);
-        var query = newestFirst().eq(Bar::getCreateId, userId);
+        var query = visibleBarsNewestFirst().eq(Bar::getCreateId, userId);
         return toPage(barMapper.selectPage(new Page<>(page, PAGE_SIZE), query), userId);
     }
 
     @Transactional(readOnly = true)
     public BarCountsVo counts(int userId) {
-        long created = barMapper.selectCount(new LambdaQueryWrapper<Bar>().eq(Bar::getCreateId, userId));
+        long created = barMapper.selectCount(visibleBars().eq(Bar::getCreateId, userId));
         return new BarCountsVo(barMapper.followedBarCount(userId), created);
     }
 
-    private LambdaQueryWrapper<Bar> newestFirst() {
-        return new LambdaQueryWrapper<Bar>().orderByDesc(Bar::getCreateTime, Bar::getBarId);
+    private LambdaQueryWrapper<Bar> visibleBars() {
+        return new LambdaQueryWrapper<Bar>().eq(Bar::getStatus, 1);
+    }
+
+    private LambdaQueryWrapper<Bar> visibleBarsNewestFirst() {
+        return visibleBars().orderByDesc(Bar::getCreateTime, Bar::getBarId);
     }
 
     private void validatePage(Integer page) {

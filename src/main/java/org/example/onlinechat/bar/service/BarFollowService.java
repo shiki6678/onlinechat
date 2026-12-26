@@ -10,6 +10,7 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -17,7 +18,7 @@ import java.util.List;
 
 @Service
 @RequiredArgsConstructor
-public class    BarFollowService {
+public class BarFollowService {
     private final StringRedisTemplate redis;
     private final BarFollowMapper mapper;
 
@@ -34,6 +35,8 @@ public class    BarFollowService {
         return redis.call('HDEL', KEYS[3], ARGV[1])
         """, Long.class);
 
+    // 查询时对吧记录加共享锁，避免校验通过后、关注关系落库前吧被屏蔽。
+    @Transactional
     public void setFollow(Integer barId, boolean follow, LoginUser viewer) {
         if (viewer == null || viewer.userId() == null) throw new BusinessException(ErrorCode.AUTH_REQUIRED);
         int userId = viewer.userId();

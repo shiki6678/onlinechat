@@ -16,16 +16,20 @@ public interface BarMapper extends BaseMapper<Bar> {
         FROM bar_follow f JOIN user u ON u.user_id=f.user_id AND u.status=1
         WHERE f.status=1
         """;
-    String POST_COUNTS = "SELECT p.bar_id, COUNT(*) AS total FROM post p WHERE p.status=1 ";
+    String POST_COUNTS = """
+        SELECT p.bar_id, COUNT(*) AS total FROM post p
+        WHERE p.status=1 AND p.moderation_status=1
+        """;
     String FOLLOWED_BARS = """
         FROM bar_follow f JOIN bar b ON b.bar_id=f.bar_id
-        WHERE f.user_id=#{userId} AND f.status=1
+        WHERE f.user_id=#{userId} AND f.status=1 AND b.status=1
         """;
 
     // 先分组再关联，避免逐吧执行相关子查询，也保留没有关注或帖子的吧。
     @Select("SELECT b.* FROM bar b "
             + "LEFT JOIN (" + FOLLOWER_COUNTS + " GROUP BY f.bar_id) followers ON followers.bar_id=b.bar_id "
             + "LEFT JOIN (" + POST_COUNTS + " GROUP BY p.bar_id) posts ON posts.bar_id=b.bar_id "
+            + "WHERE b.status=1 "
             + "ORDER BY COALESCE(followers.total,0) DESC, COALESCE(posts.total,0) DESC, b.bar_id DESC")
     IPage<Bar> hot(IPage<Bar> page);
 

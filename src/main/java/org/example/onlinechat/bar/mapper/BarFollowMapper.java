@@ -14,7 +14,8 @@ public interface BarFollowMapper extends BaseMapper<BarFollow> {
         FROM bar b
         LEFT JOIN user u ON u.user_id = #{userId}
         LEFT JOIN bar_follow f ON f.bar_id = b.bar_id AND f.user_id = #{userId}
-        WHERE b.bar_id = #{barId}
+        WHERE b.bar_id = #{barId} AND b.status = 1
+        FOR SHARE OF b
         """)
     Context context(@Param("barId") int barId, @Param("userId") int userId);
 

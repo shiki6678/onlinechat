@@ -27,7 +27,9 @@ class PostListFlagsTests {
         var helper = new PostListLikeService(likes);
         var user = new User(); user.setStatus(1);
         when(users.selectById(3)).thenReturn(user);
-        when(bars.selectById(7)).thenReturn(new Bar());
+        var visibleBar = new Bar();
+        visibleBar.setStatus(1);
+        when(bars.selectById(7)).thenReturn(visibleBar);
         when(users.selectList(any())).thenReturn(List.of());
         when(bars.selectList(any())).thenReturn(List.of());
         var post = new Post(); post.setPostId(12); post.setAuthorId(3); post.setBarId(7); post.setStatus(1);
