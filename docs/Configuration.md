@@ -12,7 +12,7 @@ if (-not (Test-Path -LiteralPath .env)) {
 }
 ```
 
-填写数据库账号、密码、发件邮箱及 SMTP 授权码，按需调整连接地址。启动前确保开发库已建表、Redis 已启动。
+填写数据库账号、密码、发件邮箱及 SMTP 授权码，按需调整连接地址。启动前确保开发库已建表、Redis 已启动。首次部署请先[创建空库并初始化](sql/README.md)。
 
 ```powershell
 mvn spring-boot:run

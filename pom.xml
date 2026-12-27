@@ -10,9 +10,9 @@
     </parent>
     <groupId>org.example</groupId>
     <artifactId>onlineChat</artifactId>
-    <version>0.0.1-SNAPSHOT</version>
+    <version>1.0.0</version>
     <name>onlineChat</name>
-    <description>onlineChat</description>
+    <description>钧雨论坛 Spring Boot 后端</description>
     <url/>
     <licenses>
         <license/>
