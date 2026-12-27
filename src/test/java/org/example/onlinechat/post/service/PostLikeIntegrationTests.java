@@ -377,6 +377,16 @@ class PostLikeIntegrationTests {
             assertThrows(BusinessException.class, () -> posts.getPostDetail(12, reader));
             assertThrows(BusinessException.class, () -> discussion.getPostComments(1, 12, reader));
             assertThrows(BusinessException.class, () -> discussion.getReplies(1, 12, 1, reader));
+            var comment = new org.example.onlinechat.post.pojo.dto.CreateCommentDto();
+            comment.setContent("blocked");
+            assertEquals(ErrorCode.BAR_ACCESS_DENIED, assertThrows(BusinessException.class,
+                    () -> discussion.createComment(reader, 12, comment)).getErrorCode());
+            comment.setParentId(db.queryForObject("SELECT comment_id FROM comment WHERE post_id=12", Integer.class));
+            assertEquals(ErrorCode.BAR_ACCESS_DENIED, assertThrows(BusinessException.class,
+                    () -> discussion.createComment(reader, 12, comment)).getErrorCode());
+            assertThrows(BusinessException.class, () -> discussion.deleteComment(reader, 12, comment.getParentId()));
+            assertEquals(1, db.queryForObject("SELECT `count` FROM post WHERE post_id=12", Integer.class));
+            assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM comment WHERE post_id=12", Integer.class));
             assertThrows(BusinessException.class, () -> service.postLike(reader, 12, 0));
             var dto = new org.example.onlinechat.post.pojo.dto.CreatePostDto();
             dto.setBarId(7);
