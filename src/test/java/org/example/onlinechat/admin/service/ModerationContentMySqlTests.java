@@ -36,6 +36,13 @@ import tools.jackson.databind.ObjectMapper;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.util.List;
+import java.util.Map;
+import org.springframework.session.MapSession;
+import org.springframework.session.FindByIndexNameSessionRepository;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextImpl;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import static org.mockito.Mockito.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -55,6 +62,8 @@ class ModerationContentMySqlTests {
     private JdbcTemplate db;
     private AnnotationConfigApplicationContext context;
     private BarModerationService bars;
+    private UserModerationService accounts;
+    private final FindByIndexNameSessionRepository<MapSession> devices = mock(FindByIndexNameSessionRepository.class);
 
     @BeforeAll
     void start() throws Exception {
@@ -95,8 +104,10 @@ class ModerationContentMySqlTests {
         context.registerBean(ObjectMapper.class, () -> new ObjectMapper());
         context.register(Transactions.class, ModerationPermissionService.class, ModerationLogService.class,
                 BarModerationService.class, PostModerationService.class, CommentModerationService.class,
-                ModerationQueryService.class);
+                ModerationQueryService.class, UserModerationService.class, UserSessionService.class);
+        context.getBeanFactory().registerSingleton("devices", devices);
         context.refresh();
+        accounts = context.getBean(UserModerationService.class);
         bars = context.getBean(BarModerationService.class);
     }
 
@@ -108,6 +119,7 @@ class ModerationContentMySqlTests {
 
     @BeforeEach
     void reset() {
+        org.mockito.Mockito.reset(devices);
         for (String table : tables) db.update("DELETE FROM " + table);
         db.update("""
                 INSERT INTO user(user_id,email,username,password,role) VALUES
@@ -135,6 +147,78 @@ class ModerationContentMySqlTests {
         assertFalse(user.canForceLogout());
         assertEquals("***@test.invalid", user.maskedEmail());
         assertEquals(0, service.users(admin, new UserModerationQuery(1, null, null, null, "%")).getTotal());
+    }
+
+    private MapSession device(String id, LoginUser user) {
+        var session = new MapSession(id);
+        session.setAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY,
+                new SecurityContextImpl(UsernamePasswordAuthenticationToken.authenticated(user, null, List.of())));
+        return session;
+    }
+
+    @Test
+    void banUnbanAndKickAreGlobalAndIdempotent() {
+        when(devices.findByPrincipalName("2")).thenReturn(Map.of("phone", device("phone", owner),
+                "desktop", device("desktop", owner), "stale", device("stale", outsider)));
+        var result = accounts.updateStatus(2, block, admin);
+        assertEquals(2, result.getRevokedCount());
+        assertTrue(result.isCleanupComplete());
+        verify(devices).deleteById("phone");
+        verify(devices).deleteById("desktop");
+        verify(devices, never()).deleteById("stale");
+        assertEquals(0, number("SELECT status FROM user WHERE user_id=2"));
+        assertThrows(BusinessException.class, () -> accounts.forceLogout(2, null, admin));
+        when(devices.findByPrincipalName("2")).thenReturn(Map.of());
+        accounts.updateStatus(2, block, admin);
+        accounts.updateStatus(2, restore, admin);
+        accounts.updateStatus(2, restore, admin);
+        assertEquals(0, accounts.forceLogout(2, null, admin).getSessionCount());
+        when(devices.findByPrincipalName("2")).thenReturn(Map.of("new", device("new", owner)));
+        assertEquals(1, accounts.forceLogout(2, "test", admin).getRevokedCount());
+        assertEquals(1, number("SELECT status FROM user WHERE user_id=2"));
+        assertEquals(List.of(1, 2, 5), db.queryForList("SELECT action_type FROM moderation_log WHERE bar_id IS NULL "
+                + "AND target_type=1 AND target_id=2 AND operator_id=1 ORDER BY log_id", Integer.class));
+    }
+
+    @Test
+    void userPermissionChecksProtectAdminsAndMissingUsers() {
+        db.update("UPDATE user SET role=1 WHERE user_id=3");
+        for (int id : List.of(1, 3, 99)) {
+            assertThrows(BusinessException.class, () -> accounts.updateStatus(id, block, admin));
+            assertThrows(BusinessException.class, () -> accounts.forceLogout(id, null, admin));
+        }
+        assertThrows(BusinessException.class, () -> accounts.updateStatus(3, block, owner));
+        assertThrows(BusinessException.class, () -> accounts.forceLogout(2, null, new LoginUser(2, 1)));
+        verifyNoInteractions(devices);
+    }
+
+    @Test
+    void rollbackPreservesStatusAndAllSessions() {
+        when(devices.findByPrincipalName("2")).thenReturn(Map.of("phone", device("phone", owner)));
+        var tx = context.getBean(TransactionTemplate.class);
+        tx.executeWithoutResult(status -> {
+            accounts.updateStatus(2, block, admin);
+            status.setRollbackOnly();
+        });
+        assertEquals(0, number("SELECT count(*) FROM moderation_log"));
+        db.update("INSERT INTO moderation_log(operator_id,operator_role,target_id,target_type,action_type) VALUES(1,2,2,1,5)");
+        failLog(() -> accounts.updateStatus(2, block, admin));
+        failLog(() -> accounts.forceLogout(2, null, admin));
+        verify(devices, never()).deleteById(anyString());
+        assertEquals(1, number("SELECT status FROM user WHERE user_id=2"));
+    }
+
+    @Test
+    void partialCleanupCanBeRetriedBeforeUnban() {
+        when(devices.findByPrincipalName("2")).thenReturn(Map.of("bad", device("bad", owner), "ok", device("ok", owner)));
+        doThrow(new IllegalStateException()).doThrow(new IllegalStateException()).doNothing().when(devices).deleteById("bad");
+        var result = accounts.updateStatus(2, block, admin);
+        assertFalse(result.isCleanupComplete());
+        assertEquals(1, result.getRevokedCount());
+        assertEquals(ErrorCode.SESSION_CLEANUP_REQUIRED, assertThrows(BusinessException.class,
+                () -> accounts.updateStatus(2, restore, admin)).getErrorCode());
+        assertTrue(accounts.updateStatus(2, block, admin).isCleanupComplete());
+        assertEquals(1, number("SELECT count(*) FROM moderation_log"));
     }
 
     private int number(String sql) {

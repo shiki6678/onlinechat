@@ -3,6 +3,9 @@ package org.example.onlinechat.admin.service;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
 import org.example.onlinechat.admin.mapper.ModerationLogMapper;
+import org.example.onlinechat.auth.mapper.LoginMapper;
+import org.springframework.session.FindByIndexNameSessionRepository;
+import static org.mockito.Mockito.mock;
 import org.example.onlinechat.admin.pojo.dto.ModerationStatusDto;
 import org.example.onlinechat.bar.mapper.BarMapper;
 import org.example.onlinechat.common.LoginUser;
@@ -75,13 +78,15 @@ class ModerationConcurrencyTests {
         var manager = new DataSourceTransactionManager(source);
         try (var ctx = new AnnotationConfigApplicationContext()) {
             for (var type : List.of(UserMapper.class, BarMapper.class, PostMapper.class, CommentMapper.class,
-                    PostLikeMapper.class, ModerationLogMapper.class)) {
+                    PostLikeMapper.class, ModerationLogMapper.class, LoginMapper.class)) {
                 sessions.getConfiguration().addMapper(type);
                 ctx.getBeanFactory().registerSingleton(type.getSimpleName(), sessions.getMapper(type));
             }
             ctx.registerBean(DataSourceTransactionManager.class, () -> manager);
             ctx.registerBean(ObjectMapper.class, () -> new ObjectMapper());
-            ctx.register(Transactions.class, ModerationPermissionService.class, ModerationLogService.class,
+            ctx.getBeanFactory().registerSingleton("devices", mock(FindByIndexNameSessionRepository.class));
+            ctx.register(Transactions.class, UserModerationService.class, UserSessionService.class,
+                    ModerationPermissionService.class, ModerationLogService.class,
                     PostModerationService.class, PostService.class);
             ctx.refresh();
             var manage = ctx.getBean(PostModerationService.class);
@@ -97,6 +102,15 @@ class ModerationConcurrencyTests {
             assertEquals(0, db.queryForObject("SELECT moderation_status FROM post", Integer.class));
             assertEquals(List.of(23, 24, 23), db.queryForList(
                     "SELECT action_type FROM moderation_log ORDER BY log_id", Integer.class));
+
+            db.update("INSERT INTO user(user_id,email,username,password,role) VALUES(2,'b@test.invalid','member','x',0)");
+            var login = ctx.getBean(LoginMapper.class);
+            var accounts = ctx.getBean(UserModerationService.class);
+            Runnable ban = () -> accounts.updateStatus(2, new ModerationStatusDto(0, null), admin);
+            race(tx, ban, () -> tx.executeWithoutResult(s -> assertNull(login.lockActiveForLogin(2, 0))));
+            accounts.updateStatus(2, new ModerationStatusDto(1, null), admin);
+            race(tx, () -> assertEquals(2, login.lockActiveForLogin(2, 0)), ban);
+            assertEquals(0, db.queryForObject("SELECT status FROM user WHERE user_id=2", Integer.class));
         }
     }
 

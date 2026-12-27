@@ -34,13 +34,15 @@ class ModerationControllerTests {
     @EnableWebSecurity
     @EnableWebMvc
     @Import({SecurityConfig.class, BarModerationController.class, PostModerationController.class,
-            CommentModerationController.class, ModerationQueryController.class, GlobalExceptionHandle.class})
+            CommentModerationController.class, ModerationQueryController.class, UserModerationController.class,
+            GlobalExceptionHandle.class})
     static class Config {
         @Bean ObjectMapper objectMapper() { return new ObjectMapper(); }
         @Bean BarModerationService bars() { return mock(BarModerationService.class); }
         @Bean PostModerationService posts() { return mock(PostModerationService.class); }
         @Bean CommentModerationService comments() { return mock(CommentModerationService.class); }
         @Bean ModerationQueryService queries() { return mock(ModerationQueryService.class); }
+        @Bean UserModerationService users() { return mock(UserModerationService.class); }
     }
 
     private final AnnotationConfigWebApplicationContext context = new AnnotationConfigWebApplicationContext();
@@ -54,6 +56,25 @@ class ModerationControllerTests {
         context.register(Config.class);
         context.refresh();
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+    }
+
+    @Test
+    void globalUserActionsRequireAdminAndCsrf() throws Exception {
+        String logout = "/admin/user/2/force-logout";
+        String statusPath = "/admin/user/2/status";
+        for (var request : List.of(post(logout), patch(statusPath))) {
+            mvc.perform(request.with(authentication(login(admin)))).andExpect(status().isForbidden());
+        }
+        mvc.perform(post(logout).with(csrf())).andExpect(status().isUnauthorized());
+        mvc.perform(post(logout).with(authentication(login(viewer))).with(csrf())).andExpect(status().isForbidden());
+        mvc.perform(patch(statusPath).with(authentication(login(viewer))).with(csrf())).andExpect(status().isForbidden());
+        mvc.perform(patch(statusPath).with(authentication(login(admin))).with(csrf())
+                .contentType("application/json").content("{\"status\":2}")).andExpect(status().isBadRequest());
+        mvc.perform(patch(statusPath).with(authentication(login(admin))).with(csrf())
+                .contentType("application/json").content("{\"status\":0}")).andExpect(status().isOk());
+        mvc.perform(post(logout).with(authentication(login(admin))).with(csrf())).andExpect(status().isOk());
+        verify(context.getBean(UserModerationService.class)).forceLogout(2, null, admin);
+        verify(context.getBean(UserModerationService.class)).updateStatus(2, new ModerationStatusDto(0, null), admin);
     }
 
     @AfterAll

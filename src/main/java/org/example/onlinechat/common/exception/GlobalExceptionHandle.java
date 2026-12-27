@@ -205,6 +205,8 @@ public class GlobalExceptionHandle {
 
             case EMAIL_ALREADY_EXISTS,
                  POST_STATE_CONFLICT,
+                 USER_STATE_CONFLICT,
+                 SESSION_CLEANUP_REQUIRED,
                  USERNAME_ALREADY_EXISTS,
                  BAR_NAME_ALREADY_EXISTS,
                  DATA_CONFLICT -> 409;

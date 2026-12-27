@@ -15,6 +15,8 @@ public enum ErrorCode {
     TOKEN_INVALID("登录状态已失效，请重新登录"),
 
     USER_NOT_FOUND("用户不存在"),
+    USER_STATE_CONFLICT("账号状态不允许该操作，请刷新后重试"),
+    SESSION_CLEANUP_REQUIRED("仍有未清理的登录会话，请重新执行封禁后再解封"),
     BAR_NOT_FOUND("同好吧不存在"),
     POST_NOT_FOUND("帖子不存在或不可见"),
     COMMENT_NOT_FOUND("评论不存在"),

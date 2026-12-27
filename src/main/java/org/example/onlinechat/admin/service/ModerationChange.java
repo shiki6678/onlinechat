@@ -11,7 +11,7 @@ import org.example.onlinechat.common.exception.ErrorCode;
 import java.util.Map;
 
 /** 仅在权限校验通过后创建，日志的身份和范围均来自服务端。 */
-record ModerationChange(LoginUser actor, OperatorRole role, int barId) {
+record ModerationChange(LoginUser actor, OperatorRole role, Integer barId) {
     static void validateId(Integer id) {
         if (id == null || id <= 0) throw new BusinessException(ErrorCode.VALIDATION_FAILED);
     }
@@ -30,16 +30,15 @@ record ModerationChange(LoginUser actor, OperatorRole role, int barId) {
 
     ModerationLogDto statusLog(int targetId, int before, ModerationStatusDto dto, ModerationActionType action) {
         String field = switch (action.getTargetType()) {
-            case BAR -> "status";
+            case USER, BAR -> "status";
             case POST, COMMENT -> "moderationStatus";
-            default -> throw new IllegalArgumentException("不支持的管理对象");
         };
         return log(targetId, action, Map.of(field, before), Map.of(field, dto.status()), dto.reason());
     }
 
     ModerationLogDto log(int targetId, ModerationActionType action, Object before, Object after, String reason) {
         return ModerationLogDto.builder().operatorId(actor.userId()).operatorRole(role)
-                .targetId((long) targetId).barId((long) barId).actionType(action)
+                .targetId((long) targetId).barId(barId == null ? null : barId.longValue()).actionType(action)
                 .beforeValue(before).afterValue(after).reason(reason).build();
     }
 }
