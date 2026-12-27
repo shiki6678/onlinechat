@@ -16,6 +16,7 @@ import org.example.onlinechat.common.exception.ErrorCode;
 import org.example.onlinechat.user.pojo.entity.User;
 
 import org.springframework.dao.DataAccessException;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
@@ -42,6 +43,7 @@ public class LoginService {
     private final SecurityContextRepository securityContextRepository;
 
 
+    @Transactional
     public LoginUser login(
             LoginDto dto,
             HttpServletRequest request,
@@ -119,10 +121,16 @@ public class LoginService {
     }
 
 
+    @Transactional
     public void establishSession(
             LoginUser loginUser,
             HttpServletRequest request,
             HttpServletResponse response) {
+
+        // 与管理员操作锁定同一行，避免验密期间已被封禁的账号创建会话。
+        if (!loginUser.userId().equals(loginMapper.lockActiveForLogin(loginUser.userId(), loginUser.role()))) {
+            throw new BusinessException(ErrorCode.NO_PERMISSION);
+        }
 
         // 创建“已经认证成功”的身份，密码不放进会话
         Authentication authentication =

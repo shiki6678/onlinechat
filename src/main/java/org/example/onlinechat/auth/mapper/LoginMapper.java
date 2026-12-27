@@ -25,6 +25,9 @@ public interface LoginMapper extends BaseMapper<User> {
     """)
     User selectCurrentUserById(@Param("userId") Integer userId);
 
+    @Select("SELECT user_id FROM user WHERE user_id = #{id} AND status = 1 AND role = #{role} FOR UPDATE")
+    Integer lockActiveForLogin(@Param("id") Integer id, @Param("role") Integer role);
+
     @Update("""
             UPDATE user SET last_login = CURRENT_TIMESTAMP
             WHERE user_id = #{userId} AND status = 1

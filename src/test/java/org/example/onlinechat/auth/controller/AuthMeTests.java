@@ -74,6 +74,7 @@ class AuthMeTests {
     @BeforeEach
     void setUp() {
         reset(loginMapper, registerMapper);
+        when(loginMapper.lockActiveForLogin(anyInt(), anyInt())).thenAnswer(call -> call.getArgument(0));
         SecurityContextHolder.clearContext();
         mvc = MockMvcBuilders.webAppContextSetup(context)
                 .apply(springSecurity()).build();
@@ -156,6 +157,7 @@ class AuthMeTests {
                 HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
         var auth = saved.getAuthentication();
         assertEquals(new LoginUser(userId, role), auth.getPrincipal());
+        assertEquals(String.valueOf(userId), auth.getName());
         assertNull(auth.getCredentials());
         var authorities = auth.getAuthorities().stream().map(a -> a.getAuthority()).sorted().toList();
         assertEquals(role == 1 ? List.of("ROLE_ADMIN", "ROLE_USER") : List.of("ROLE_USER"), authorities);
@@ -235,8 +237,9 @@ class AuthMeTests {
     }
 
     @ParameterizedTest
-    @CsvSource({"1,wrong-password,401", "0,test-password,403"})
+    @CsvSource({"1,wrong-password,401", "0,test-password,403", "1,test-password,403"})
     void rejectedLoginDoesNotRecordTime(int accountStatus, String password, int expectedStatus) throws Exception {
+        when(loginMapper.lockActiveForLogin(anyInt(), anyInt())).thenReturn(null);
         User user = activeUser();
         user.setStatus(accountStatus);
         user.setPassword(passwordEncoder.encode("test-password"));

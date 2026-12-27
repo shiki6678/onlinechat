@@ -1,10 +1,13 @@
 #  数据库
 spring:
   session:
-   timeout: 30m
-   data:
-     redis:
-      namespace: onlinechat:session #登录依赖
+    timeout: 30m
+    data:
+      redis:
+        # 与旧的无索引会话隔离，登录持锁期间即写入用户索引。
+        namespace: onlinechat:session:indexed
+        repository-type: indexed
+        flush-mode: immediate
   application:
     name: onlineChat
   data:
