@@ -9,6 +9,8 @@ import org.example.onlinechat.post.pojo.entity.Post;
 
 @Mapper
 public interface PostMapper extends BaseMapper<Post> {
+    record LikeTarget(Integer authorId, Integer barId) {}
+
     @Update("""
             UPDATE post SET title = #{title}, content = #{content}
             WHERE post_id = #{postId} AND author_id = #{userId} AND status IN (1, 2) AND moderation_status = 1
@@ -17,12 +19,12 @@ public interface PostMapper extends BaseMapper<Post> {
 
     // 计数会更新帖子，直接获取写锁避免共享锁升级；同吧不同帖的点赞可并行。
     @Select("""
-            SELECT p.author_id
+            SELECT p.author_id, p.bar_id
             FROM post p JOIN bar b ON b.bar_id = p.bar_id
             WHERE p.post_id = #{postId} AND p.status = 1 AND p.moderation_status = 1 AND b.status = 1
             FOR UPDATE OF p FOR SHARE OF b
             """)
-    Integer lockLikeablePost(@Param("postId") Integer postId);
+    LikeTarget lockLikeablePost(@Param("postId") Integer postId);
 
     @Update("""
             UPDATE post SET like_count = like_count + #{delta}

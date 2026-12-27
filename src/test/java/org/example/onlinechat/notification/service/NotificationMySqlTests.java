@@ -74,7 +74,7 @@ class NotificationMySqlTests {
         service = new NotificationService(mapper);
         inbox = new NotificationInboxService(mapper, session.getMapper(UserMapper.class),
                 session.getMapper(PostMapper.class), session.getMapper(CommentMapper.class));
-        for (String table : java.util.List.of("user", "post", "comment", "bar")) {
+        for (String table : java.util.List.of("user", "post", "comment", "bar", "bar_blacklist")) {
             jdbc.execute("CREATE TEMPORARY TABLE notification_template LIKE " + table);
             jdbc.execute("CREATE TEMPORARY TABLE " + table + " LIKE notification_template");
             jdbc.execute("DROP TEMPORARY TABLE notification_template");

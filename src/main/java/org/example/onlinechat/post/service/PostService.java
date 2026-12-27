@@ -7,6 +7,7 @@ import lombok.RequiredArgsConstructor;
 
 import org.example.onlinechat.bar.mapper.BarMapper;
 import org.example.onlinechat.bar.pojo.entity.Bar;
+import org.example.onlinechat.bar.service.BarAccessService;
 import org.example.onlinechat.common.LoginUser;
 import org.example.onlinechat.common.exception.BusinessException;
 import org.example.onlinechat.common.exception.ErrorCode;
@@ -36,6 +37,7 @@ public class PostService {
     private final UserMapper userMapper;
     private final CommentMapper commentMapper;
     private final PostLikeMapper postLikeMapper;
+    private final BarAccessService access;
 
     private Post requireNormalPost(Integer postId) {
         Post post = postMapper.selectById(postId);
@@ -47,11 +49,12 @@ public class PostService {
     }
 
     // 在写事务中持有吧共享锁，避免校验通过后吧被屏蔽。帖子管理状态由写 SQL 再次校验。
-    private Post requireWritablePost(Integer postId) {
+    private Post requireWritablePost(Integer postId, int userId) {
         Post post = requireNormalPost(postId);
         if (!Integer.valueOf(1).equals(barMapper.readStatusForShare(post.getBarId()))) {
             throw new BusinessException(ErrorCode.POST_NOT_FOUND);
         }
+        access.requireWrite(post.getBarId(), userId);
         return post;
     }
 
@@ -64,7 +67,7 @@ public class PostService {
                 dto.getContent() == null || dto.getContent().isBlank() || dto.getContent().length() > 1000) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED);
         }
-        Post post = requireWritablePost(postId);
+        Post post = requireWritablePost(postId, userId);
         if (!userId.equals(post.getAuthorId())) {
             if (Integer.valueOf(2).equals(post.getStatus())) {
                 throw new BusinessException(ErrorCode.POST_NOT_FOUND);
@@ -81,6 +84,7 @@ public class PostService {
         if (!Integer.valueOf(1).equals(barMapper.readStatusForShare(dto.getBarId()))) {
             throw new BusinessException(ErrorCode.BAR_NOT_FOUND);
         }
+        access.requireWrite(dto.getBarId(), userId);
         Post post = new Post();
         BeanUtils.copyProperties(dto, post);
         post.setAuthorId(userId);
@@ -104,6 +108,7 @@ public class PostService {
         if (bar == null || !Integer.valueOf(1).equals(bar.getStatus())) {
             throw new BusinessException(ErrorCode.POST_NOT_FOUND);
         }
+        access.requireRead(post.getBarId(), loginUser);
         boolean isSelf = userId != null && userId.equals(post.getAuthorId());
         boolean isPublic = Integer.valueOf(1).equals(post.getStatus());
         if (!isPublic &&
@@ -154,7 +159,7 @@ public class PostService {
         if (postId == null || postId <= 0) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED);
         }
-        Post post = requireWritablePost(postId);
+        Post post = requireWritablePost(postId, userId);
         if (!Integer.valueOf(1).equals(post.getStatus())) {
             throw new BusinessException(ErrorCode.POST_NOT_FOUND);
         }
@@ -184,7 +189,7 @@ public class PostService {
         if (postId == null || postId <= 0) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED);
         }
-        Post post = requireWritablePost(postId);
+        Post post = requireWritablePost(postId, userId);
         if (!userId.equals(post.getAuthorId())) {
             throw new BusinessException(ErrorCode.NO_PERMISSION);
         }
@@ -215,7 +220,7 @@ public class PostService {
         if (postId == null || postId <= 0) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED);
         }
-        Post post = requireWritablePost(postId);
+        Post post = requireWritablePost(postId, userId);
         if (!userId.equals(post.getAuthorId())) {
             throw new BusinessException(ErrorCode.NO_PERMISSION);
         }

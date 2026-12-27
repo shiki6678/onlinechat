@@ -30,7 +30,7 @@ class CommentVisibilityTests {
         var posts = mock(PostMapper.class);
         var comments = mock(CommentMapper.class);
         var users = mock(UserMapper.class);
-        var service = new CommentService(comments, posts, users, mock(NotificationService.class), mock(BarMapper.class));
+        var service = new CommentService(comments, posts, users, mock(NotificationService.class), mock(BarMapper.class), org.mockito.Mockito.mock(org.example.onlinechat.bar.service.BarAccessService.class));
         var post = new Post();
         post.setStatus(1);
         when(posts.selectOne(any())).thenReturn(post);

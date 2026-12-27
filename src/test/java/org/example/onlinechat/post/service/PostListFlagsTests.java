@@ -38,7 +38,7 @@ class PostListFlagsTests {
         });
         var liked = new PostLike(); liked.setPostId(12);
         when(likes.selectList(any())).thenReturn(List.of(liked));
-        var bar = new BarPostService(bars, posts, users, helper);
+        var bar = new BarPostService(bars, posts, users, helper, org.mockito.Mockito.mock(org.example.onlinechat.bar.service.BarAccessService.class));
         var profile = new UserPostService(users, posts, bars, helper);
         var recommend = new RecommendService(posts, users, bars, helper);
         var search = new SearchService(posts, users, bars, helper);

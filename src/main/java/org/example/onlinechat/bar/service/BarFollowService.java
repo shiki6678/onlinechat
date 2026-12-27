@@ -21,6 +21,7 @@ import java.util.List;
 public class BarFollowService {
     private final StringRedisTemplate redis;
     private final BarFollowMapper mapper;
+    private final BarAccessService access;
 
     private static final DefaultRedisScript<List> FOLLOW = new DefaultRedisScript<>();
     static {
@@ -46,6 +47,7 @@ public class BarFollowService {
         if (context == null) throw new BusinessException(ErrorCode.BAR_NOT_FOUND);
         if (!Integer.valueOf(1).equals(context.userStatus())) throw new BusinessException(ErrorCode.USER_NOT_FOUND);
         if (!follow && context.ownerId() == userId) throw new BusinessException(ErrorCode.NO_PERMISSION);
+        access.requireWrite(barId, userId);
         apply(barId, userId, follow ? 1 : 0, context.status(), context.version());
     }
 

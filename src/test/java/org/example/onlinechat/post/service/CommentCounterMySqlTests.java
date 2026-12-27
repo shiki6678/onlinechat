@@ -66,6 +66,7 @@ class CommentCounterMySqlTests {
             // 同名临时表仅在这条连接内遮蔽业务表，关闭连接自动销毁；不复制业务数据。
             try (var statement = connection.createStatement()) {
                 // MySQL 不允许目标和 LIKE 来源同名，先经独立临时模板复制结构。
+                statement.execute("CREATE TEMPORARY TABLE bar_blacklist (bar_id INT, user_id INT, status INT)");
                 statement.execute("CREATE TEMPORARY TABLE bar (bar_id INT PRIMARY KEY, status INT NOT NULL)");
                 statement.execute("CREATE TEMPORARY TABLE counter_test_post_template LIKE post");
                 statement.execute("CREATE TEMPORARY TABLE post LIKE counter_test_post_template");
@@ -799,10 +800,10 @@ class CommentCounterMySqlTests {
         }
         @Bean CommentService commentService(CommentMapper comments, PostMapper posts, UserMapper users,
                                             NotificationService notifications, BarMapper bars) {
-            return new CommentService(comments, posts, users, notifications, bars);
+            return new CommentService(comments, posts, users, notifications, bars, org.mockito.Mockito.mock(org.example.onlinechat.bar.service.BarAccessService.class));
         }
         @Bean PostService postService(PostMapper posts, BarMapper bars, UserMapper users, CommentMapper comments) {
-            return new PostService(posts, bars, users, comments, unused(PostLikeMapper.class));
+            return new PostService(posts, bars, users, comments, unused(PostLikeMapper.class), org.mockito.Mockito.mock(org.example.onlinechat.bar.service.BarAccessService.class));
         }
     }
 }

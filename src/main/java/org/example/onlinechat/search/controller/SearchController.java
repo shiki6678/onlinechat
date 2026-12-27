@@ -22,9 +22,9 @@ public class SearchController {
     }
 
     @GetMapping("/bar")
-    public Result barSearchController(@RequestParam String keyword,
+    public Result barSearchController(@AuthenticationPrincipal LoginUser viewer, @RequestParam String keyword,
                                       @RequestParam(defaultValue = "1") Integer page) {
-        return Result.success(searchService.getBarSearch(keyword, page));
+        return Result.success(searchService.getBarSearch(keyword, page, viewer));
     }
 
     @GetMapping("/user")

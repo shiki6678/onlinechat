@@ -26,15 +26,16 @@ public interface BarMapper extends BaseMapper<Bar> {
     String FOLLOWED_BARS = """
         FROM bar_follow f JOIN bar b ON b.bar_id=f.bar_id
         WHERE f.user_id=#{userId} AND f.status=1 AND b.status=1
+          AND NOT EXISTS (SELECT 1 FROM bar_blacklist x WHERE x.bar_id=b.bar_id AND x.user_id=f.user_id AND x.status=0)
         """;
 
     // 先分组再关联，避免逐吧执行相关子查询，也保留没有关注或帖子的吧。
     @Select("SELECT b.* FROM bar b "
             + "LEFT JOIN (" + FOLLOWER_COUNTS + " GROUP BY f.bar_id) followers ON followers.bar_id=b.bar_id "
             + "LEFT JOIN (" + POST_COUNTS + " GROUP BY p.bar_id) posts ON posts.bar_id=b.bar_id "
-            + "WHERE b.status=1 "
+            + "WHERE b.status=1 AND NOT EXISTS (SELECT 1 FROM bar_blacklist x WHERE x.bar_id=b.bar_id AND x.user_id=#{userId} AND x.status=0) "
             + "ORDER BY COALESCE(followers.total,0) DESC, COALESCE(posts.total,0) DESC, b.bar_id DESC")
-    IPage<Bar> hot(IPage<Bar> page);
+    IPage<Bar> hot(IPage<Bar> page, @Param("userId") Integer userId);
 
     @Select("SELECT b.* " + FOLLOWED_BARS + " ORDER BY f.update_time DESC, f.id DESC")
     IPage<Bar> following(IPage<Bar> page, @Param("userId") int userId);

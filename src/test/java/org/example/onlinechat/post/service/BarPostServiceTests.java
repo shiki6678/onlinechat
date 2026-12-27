@@ -38,7 +38,7 @@ class BarPostServiceTests {
     private final PostMapper postMapper = mock(PostMapper.class);
     private final UserMapper userMapper = mock(UserMapper.class);
     private final BarPostService service = new BarPostService(
-            barMapper, postMapper, userMapper, new PostListLikeService(mock(org.example.onlinechat.post.mapper.PostLikeMapper.class)));
+            barMapper, postMapper, userMapper, new PostListLikeService(mock(org.example.onlinechat.post.mapper.PostLikeMapper.class)), org.mockito.Mockito.mock(org.example.onlinechat.bar.service.BarAccessService.class));
 
     @Test
     void batchesAuthorsAndPreservesPostOrderAndPagination() {

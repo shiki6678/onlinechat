@@ -43,8 +43,7 @@ public class UserPostService {
             throw new BusinessException(ErrorCode.USER_NOT_FOUND);
         }
 
-        boolean isSelf = loginUser != null && userId.equals(loginUser.userId());
-        var wrapper = PostListQuery.byAuthor(userId, isSelf)
+        var wrapper = PostListQuery.byAuthor(userId, loginUser)
                 .select(Post::getPostId, Post::getTitle, Post::getCreateTime, Post::getBarId,
                         Post::getStatus, Post::getCount, Post::getLikeCount)
                 .orderByDesc(Post::getCreateTime, Post::getPostId);

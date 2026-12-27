@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
 import org.example.onlinechat.post.service.PostListLikeService;
+import org.example.onlinechat.bar.service.BarAccessService;
 import org.example.onlinechat.post.service.PostListQuery;
 import org.example.onlinechat.common.LoginUser;
 import org.example.onlinechat.bar.mapper.BarMapper;
@@ -69,11 +70,10 @@ public class SearchService {
         });
     }
 
-    public IPage<GetSearchBarVo> getBarSearch(String keyword, Integer page) {
+    public IPage<GetSearchBarVo> getBarSearch(String keyword, Integer page, LoginUser viewer) {
         String pattern = buildSearchPattern(keyword, page);
-        LambdaQueryWrapper<Bar> wrapper = new LambdaQueryWrapper<Bar>()
+        LambdaQueryWrapper<Bar> wrapper = BarAccessService.visibleBars(viewer)
                 .select(Bar::getBarId, Bar::getBarName, Bar::getBarAvatar, Bar::getBarBio)
-                .eq(Bar::getStatus, 1)
                 .apply("bar_name LIKE {0} ESCAPE '!'", pattern)
                 .orderByDesc(Bar::getCreateTime, Bar::getBarId);
         Page<Bar> results = barMapper.selectPage(new Page<>(page, 20), wrapper);
@@ -89,7 +89,7 @@ public class SearchService {
 
     public IPage<GetSearchPostVo> getPostSearch(String keyword, Integer page, LoginUser loginUser) {
         String pattern = buildSearchPattern(keyword, page);
-        var wrapper = PostListQuery.publicPosts()
+        var wrapper = PostListQuery.publicPosts(loginUser)
                 .select(
                         Post::getPostId,
                         Post::getBarId,

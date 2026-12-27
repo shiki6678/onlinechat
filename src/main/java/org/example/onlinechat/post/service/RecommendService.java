@@ -42,7 +42,7 @@ public class RecommendService {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED);
         }
 
-        var query = PostListQuery.publicPosts()
+        var query = PostListQuery.publicPosts(loginUser)
                 .select(Post::getPostId, Post::getBarId, Post::getAuthorId, Post::getTitle,
                         Post::getCreateTime, Post::getCount, Post::getLikeCount)
                 .orderByDesc(hot, Post::getCount)

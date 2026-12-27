@@ -82,6 +82,7 @@ class ModerationConcurrencyTests {
                 sessions.getConfiguration().addMapper(type);
                 ctx.getBeanFactory().registerSingleton(type.getSimpleName(), sessions.getMapper(type));
             }
+            ctx.getBeanFactory().registerSingleton("access", mock(org.example.onlinechat.bar.service.BarAccessService.class));
             ctx.registerBean(DataSourceTransactionManager.class, () -> manager);
             ctx.registerBean(ObjectMapper.class, () -> new ObjectMapper());
             ctx.getBeanFactory().registerSingleton("devices", mock(FindByIndexNameSessionRepository.class));

@@ -9,6 +9,8 @@ import org.example.onlinechat.bar.pojo.vo.GetBarDetailVo;
 import org.example.onlinechat.bar.service.BarFollowService;
 import org.example.onlinechat.bar.service.BarService;
 import org.example.onlinechat.common.LoginUser;
+import org.example.onlinechat.bar.service.BarAccessService;
+import org.example.onlinechat.bar.mapper.BarBlacklistMapper;
 import org.example.onlinechat.config.MybatisPlusConfig;
 import org.example.onlinechat.post.mapper.PostLikeMapper;
 import org.example.onlinechat.post.mapper.PostMapper;
@@ -44,6 +46,7 @@ class BarFollowIntegrationTests {
     private static Connection connection;
     private static LettuceConnectionFactory factory;
     private static StringRedisTemplate redis;
+    private static BarAccessService access;
     private static JdbcTemplate db;
     private static TransactionTemplate tx;
     private static BarFollowMapper mapper;
@@ -63,7 +66,7 @@ class BarFollowIntegrationTests {
         var source = new SingleConnectionDataSource(connection, true);
         db = new JdbcTemplate(source);
         tx = new TransactionTemplate(new DataSourceTransactionManager(source));
-        for (String table : List.of("user", "bar", "bar_follow", "post")) {
+        for (String table : List.of("user", "bar_blacklist", "bar", "bar_follow", "post")) {
             db.execute("CREATE TEMPORARY TABLE bf_template LIKE " + table);
             db.execute("CREATE TEMPORARY TABLE " + table + " LIKE bf_template");
             db.execute("DROP TEMPORARY TABLE bf_template");
@@ -81,6 +84,7 @@ class BarFollowIntegrationTests {
         bean.setPlugins(new MybatisPlusConfig().mybatisPlusInterceptor());
         bean.afterPropertiesSet();
         config.addMapper(BarMapper.class);
+        config.addMapper(BarBlacklistMapper.class);
         config.addMapper(BarFollowMapper.class);
         config.addMapper(UserMapper.class);
         config.addMapper(PostMapper.class);
@@ -94,18 +98,20 @@ class BarFollowIntegrationTests {
         redis.setKeySerializer(new StringRedisSerializer() {
             @Override public byte[] serialize(String key) { return super.serialize(prefix + key); }
         });
-        follows = new BarFollowService(redis, mapper);
+        access = new BarAccessService(session.getMapper(BarBlacklistMapper.class), redis);
+        follows = new BarFollowService(redis, mapper, access);
         var barMapper = session.getMapper(BarMapper.class);
         var users = session.getMapper(UserMapper.class);
         var posts = session.getMapper(PostMapper.class);
         var likes = new PostListLikeService(session.getMapper(PostLikeMapper.class));
-        bars = new BarService(barMapper, follows, mapper, users);
-        barPosts = new BarPostService(barMapper, posts, users, likes);
+        bars = new BarService(barMapper, follows, mapper, users, access);
+        barPosts = new BarPostService(barMapper, posts, users, likes, access);
         search = new SearchService(posts, users, barMapper, likes);
     }
 
     @BeforeEach
     void reset() {
+        db.update("DELETE FROM bar_blacklist");
         db.execute("TRUNCATE TABLE post");
         db.execute("TRUNCATE TABLE bar_follow");
         db.execute("TRUNCATE TABLE bar");
@@ -113,6 +119,7 @@ class BarFollowIntegrationTests {
 
     @AfterEach
     void clearKeys() {
+        redis.delete("bar:blacklist:{1}:4");
         redis.delete(List.of("bar:followers:{1}", "bar:following:{3}", "bar:following:{4}", "bar:follow:ver:{1}"));
     }
 
@@ -120,6 +127,27 @@ class BarFollowIntegrationTests {
     static void close() throws Exception {
         if (connection != null) connection.close();
         if (factory != null) factory.destroy();
+    }
+
+    @Test
+    void blacklistFiltersBeforePaginationAndRestoresFollow() {
+        tx.executeWithoutResult(s -> create());
+        follows.setFollow(1, true, USER);
+        db.update("INSERT INTO bar_blacklist(bar_id,user_id,status) VALUES(1,4,0)");
+        assertThrows(BusinessException.class, () -> bars.getBarDetail(1, USER));
+        assertTrue(redis.hasKey("bar:blacklist:{1}:4"));
+        assertThrows(BusinessException.class, () -> follows.setFollow(1, true, USER));
+        assertEquals(0, bars.discover(1, "hot", USER).getTotal());
+        assertEquals(0, bars.discover(1, "latest", USER).getTotal());
+        assertEquals(0, bars.following(1, USER).getTotal());
+        assertEquals(0, search.getBarSearch("Test", 1, USER).getTotal());
+        assertEquals(1, bars.discover(1, "hot", OWNER).getTotal());
+        tx.executeWithoutResult(s -> {
+            db.update("UPDATE bar_blacklist SET status=1 WHERE user_id=4");
+            access.refreshAfterCommit(1, 4, false);
+        });
+        assertEquals(1, bars.following(1, USER).getTotal());
+        assertNotNull(bars.getBarDetail(1, USER));
     }
 
     private void create() {
@@ -215,11 +243,11 @@ class BarFollowIntegrationTests {
             assertEquals(20, first.getRecords().size());
             assertFalse(first.getRecords().stream().anyMatch(b -> b.getBarId() == 22));
         }
-        var results = search.getBarSearch("bar", 1);
+        var results = search.getBarSearch("bar", 1, null);
         assertEquals(21, results.getTotal());
         assertEquals(20, results.getRecords().size());
         assertEquals(21, results.getRecords().getFirst().getBarId());
-        assertEquals(1, search.getBarSearch("bar", 2).getRecords().getFirst().getBarId());
+        assertEquals(1, search.getBarSearch("bar", 2, null).getRecords().getFirst().getBarId());
     }
 
     @Test

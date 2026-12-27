@@ -3,6 +3,8 @@ package org.example.onlinechat.post.service;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
 import org.example.onlinechat.common.LoginUser;
+import org.example.onlinechat.bar.service.BarAccessService;
+import org.example.onlinechat.bar.mapper.BarBlacklistMapper;
 import org.example.onlinechat.bar.mapper.BarMapper;
 import org.example.onlinechat.post.mapper.CommentMapper;
 import org.example.onlinechat.user.mapper.UserMapper;
@@ -48,6 +50,7 @@ class PostLikeIntegrationTests {
     private static JdbcTemplate db;
     private static LettuceConnectionFactory factory;
     private static StringRedisTemplate redis;
+    private static BarAccessService access;
     private static PostLikeService service;
     private static PostService posts;
     private static SqlSessionTemplate session;
@@ -62,7 +65,7 @@ class PostLikeIntegrationTests {
                 env.getRequiredProperty("spring.datasource.username"), env.getProperty("spring.datasource.password", ""));
         var source = new SingleConnectionDataSource(connection, true);
         db = new JdbcTemplate(source);
-        for (String table : List.of("post", "post_like", "notifications", "bar", "user", "comment")) {
+        for (String table : List.of("bar_blacklist", "post", "post_like", "notifications", "bar", "user", "comment")) {
             db.execute("CREATE TEMPORARY TABLE like_test_template LIKE " + table);
             db.execute("CREATE TEMPORARY TABLE " + table + " LIKE like_test_template");
             db.execute("DROP TEMPORARY TABLE like_test_template");
@@ -84,6 +87,7 @@ class PostLikeIntegrationTests {
         bean.setDataSource(source);
         bean.afterPropertiesSet();
         config.addMapper(BarMapper.class);
+        config.addMapper(BarBlacklistMapper.class);
         config.addMapper(PostMapper.class);
         config.addMapper(PostLikeMapper.class);
         config.addMapper(NotificationMapper.class);
@@ -98,16 +102,18 @@ class PostLikeIntegrationTests {
         redis.setKeySerializer(new StringRedisSerializer() {
             @Override public byte[] serialize(String key) { return super.serialize(prefix + key); }
         });
+        access = new BarAccessService(session.getMapper(BarBlacklistMapper.class), redis);
         service = new PostLikeService(redis, likeMapper, session.getMapper(PostMapper.class),
                 new TransactionTemplate(new DataSourceTransactionManager(source)),
-                new NotificationService(session.getMapper(NotificationMapper.class)));
+                new NotificationService(session.getMapper(NotificationMapper.class)), access);
         posts = new PostService(session.getMapper(PostMapper.class), session.getMapper(BarMapper.class),
-                session.getMapper(UserMapper.class), session.getMapper(CommentMapper.class), likeMapper);
+                session.getMapper(UserMapper.class), session.getMapper(CommentMapper.class), likeMapper, access);
         likedPosts = new UserLikedPostService(redis, session.getMapper(PostMapper.class), session.getMapper(BarMapper.class));
     }
 
     @BeforeEach
     void reset() {
+        db.update("DELETE FROM bar_blacklist");
         db.update("DELETE FROM comment");
         db.update("DELETE FROM notifications");
         db.update("DELETE FROM post_like");
@@ -118,7 +124,7 @@ class PostLikeIntegrationTests {
     }
 
     @AfterEach
-    void cleanRedis() { redis.delete(KEYS); }
+    void cleanRedis() { redis.delete(KEYS); redis.delete("bar:blacklist:{7}:4"); }
 
     @AfterAll
     static void close() throws Exception {
@@ -338,10 +344,10 @@ class PostLikeIntegrationTests {
         private final RecommendService home = new RecommendService(postMapper, users, bars, likes);
         private final SearchService search = new SearchService(postMapper, users, bars, likes);
         private final UserPostService profile = new UserPostService(users, postMapper, bars, likes);
-        private final BarPostService feed = new BarPostService(bars, postMapper, users, likes);
+        private final BarPostService feed = new BarPostService(bars, postMapper, users, likes, access);
         private final NotificationInboxService inbox = new NotificationInboxService(notifications, users, postMapper, comments);
         private final CommentService discussion = new CommentService(comments, postMapper, users,
-                new NotificationService(notifications), bars);
+                new NotificationService(notifications), bars, access);
 
         @BeforeEach
         void prepareDiscussion() {
@@ -349,6 +355,26 @@ class PostLikeIntegrationTests {
             service.postLike(reader, 12, 1);
             db.update("INSERT INTO comment(post_id,author_id,content) VALUES(12,4,'reply')");
             db.update("UPDATE post SET `count`=1 WHERE post_id=12");
+        }
+
+        @Test
+        void blacklistProtectsDirectRequestsAndPagedLists() {
+            db.update("INSERT INTO bar_blacklist(bar_id,user_id,status) VALUES(7,4,0)");
+            assertEquals(0, home.getRecommend(1, "latest", reader).getTotal());
+            assertEquals(0, profile.getUserPosts(3, 1, reader).getTotal());
+            assertEquals(0, search.getPostSearch("test", 1, reader).getTotal());
+            assertEquals(0, likedPosts.getLikes(1, reader).getTotal());
+            assertEquals(1, home.getRecommend(1, "hot", USER).getTotal());
+            assertThrows(BusinessException.class, () -> feed.getBarPosts(7, 1, reader));
+            assertThrows(BusinessException.class, () -> posts.getPostDetail(12, reader));
+            assertThrows(BusinessException.class, () -> discussion.getPostComments(1, 12, reader));
+            assertThrows(BusinessException.class, () -> discussion.getReplies(1, 12, 1, reader));
+            assertThrows(BusinessException.class, () -> service.postLike(reader, 12, 0));
+            var dto = new org.example.onlinechat.post.pojo.dto.CreatePostDto();
+            dto.setBarId(7);
+            assertEquals(ErrorCode.BAR_ACCESS_DENIED, assertThrows(BusinessException.class,
+                    () -> posts.createPost(dto, 4)).getErrorCode());
+            assertEquals(2, db.queryForObject("SELECT like_count FROM post WHERE post_id=12", Integer.class));
         }
 
         @ParameterizedTest(name = "作者状态 {0}，帖子管理状态 {1}，吧状态 {2}")

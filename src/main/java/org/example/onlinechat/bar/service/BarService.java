@@ -37,6 +37,7 @@ public class BarService {
     private final BarFollowService barFollowService;
     private final BarFollowMapper followMapper;
     private final UserMapper userMapper;
+    private final BarAccessService access;
 
     @Transactional
     public CreateBarVo createBar(CreateBarDto createBarDto,Integer userid) {
@@ -64,6 +65,7 @@ public class BarService {
         if (barId == null || barId <= 0) throw new BusinessException(ErrorCode.VALIDATION_FAILED);
         Bar bar = barMapper.selectById(barId);
         if (!ContentVisibility.isBarVisible(bar)) throw new BusinessException(ErrorCode.BAR_NOT_FOUND);
+        access.requireRead(barId, viewer);
         return assemble(List.of(bar), activeUserId(viewer)).getFirst();
     }
 
@@ -74,7 +76,8 @@ public class BarService {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED);
         }
         Page<Bar> request = new Page<>(page, PAGE_SIZE);
-        var result = "hot".equals(sort) ? barMapper.hot(request) : barMapper.selectPage(request, visibleBarsNewestFirst());
+        var result = "hot".equals(sort) ? barMapper.hot(request, viewer == null ? null : viewer.userId())
+                : barMapper.selectPage(request, BarAccessService.visibleBars(viewer).orderByDesc(Bar::getCreateTime, Bar::getBarId));
         return toPage(result, activeUserId(viewer));
     }
 

@@ -1,5 +1,7 @@
 package org.example.onlinechat.bar.service;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import org.example.onlinechat.bar.pojo.entity.Bar;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.example.onlinechat.bar.mapper.BarBlacklistMapper;
@@ -21,6 +23,14 @@ import java.time.Duration;
 public class BarAccessService {
     private final BarBlacklistMapper blacklist;
     private final StringRedisTemplate redis;
+
+    public static LambdaQueryWrapper<Bar> visibleBars(LoginUser viewer) {
+        var bars = new LambdaQueryWrapper<Bar>().eq(Bar::getStatus, 1);
+        if (viewer != null && viewer.userId() != null) {
+            bars.notExists("SELECT 1 FROM bar_blacklist x WHERE x.bar_id=bar.bar_id AND x.user_id={0} AND x.status=0", viewer.userId());
+        }
+        return bars;
+    }
 
     private String key(int barId, int userId) {
         return RedisCommonString.BAR_BLACKLIST.taggedKey(barId) + ":" + userId;

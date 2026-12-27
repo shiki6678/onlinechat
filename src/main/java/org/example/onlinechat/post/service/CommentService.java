@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
 import org.example.onlinechat.bar.mapper.BarMapper;
+import org.example.onlinechat.bar.service.BarAccessService;
 import org.example.onlinechat.common.LoginUser;
 import org.example.onlinechat.common.utils.ContentVisibility;
 import org.example.onlinechat.common.exception.BusinessException;
@@ -43,6 +44,7 @@ public class CommentService {
     private final UserMapper userMapper;
     private final NotificationService notificationService;
     private final BarMapper barMapper;
+    private final BarAccessService access;
 
     @Transactional
     public CreateCommentVo createComment(LoginUser loginUser,
@@ -53,7 +55,7 @@ public class CommentService {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED);
         }
         // 发评论只允许公开帖，即使是作者也不能在隐藏帖下发言。
-        Post post = requirePostForWrite(postId, null);
+        Post post = requirePostForWrite(postId, null, userId);
         // 先更新公开帖计数，再更新一级评论，任一步失败均回滚。
         if (postMapper.incrementCommentCount(postId) != 1) {
             throw new BusinessException(ErrorCode.POST_NOT_FOUND);
@@ -111,7 +113,7 @@ public class CommentService {
     }
 
     private Post requireReadablePost(Integer postId, Integer userId) {
-        var query = userId == null ? PostListQuery.publicPosts() : PostListQuery.readableBy(userId);
+        var query = userId == null ? PostListQuery.publicPosts(null) : PostListQuery.readableBy(userId);
         Post post = postMapper.selectOne(query.eq(Post::getPostId, postId)
                 .select(Post::getStatus, Post::getBarId, Post::getAuthorId));
         if (post == null) {
@@ -120,12 +122,13 @@ public class CommentService {
         return post;
     }
 
-    private Post requirePostForWrite(Integer postId, Integer userId) {
-        Post post = requireReadablePost(postId, userId);
+    private Post requirePostForWrite(Integer postId, Integer hiddenAuthorId, int actorId) {
+        Post post = requireReadablePost(postId, hiddenAuthorId);
         // 与帖子写入保持一致，先锁吧，再由计数 SQL 校验并锁定帖子。
         if (!Integer.valueOf(1).equals(barMapper.readStatusForShare(post.getBarId()))) {
             throw new BusinessException(ErrorCode.POST_NOT_FOUND);
         }
+        access.requireWrite(post.getBarId(), actorId);
         return post;
     }
 
@@ -296,7 +299,7 @@ public class CommentService {
         if (userId == null || userId <= 0 || postId == null || postId <= 0 || commentId == null || commentId <= 0) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED);
         }
-        requirePostForWrite(postId, userId);
+        requirePostForWrite(postId, userId, userId);
         requireDeletableComment(commentMapper.selectById(commentId), postId, userId);
 
         // 与创建流程一样先锁帖子，再读取评论的最新状态，避免使用等待期间过期的回复数。

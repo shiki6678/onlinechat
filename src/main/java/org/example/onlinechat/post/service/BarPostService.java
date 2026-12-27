@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
+import org.example.onlinechat.bar.service.BarAccessService;
 import org.example.onlinechat.common.LoginUser;
 import org.example.onlinechat.bar.mapper.BarMapper;
 import org.example.onlinechat.common.exception.BusinessException;
@@ -34,6 +35,7 @@ public class BarPostService {
     private final PostMapper postMapper;
     private final UserMapper userMapper;
     private final PostListLikeService listLikes;
+    private final BarAccessService access;
 
     @Transactional(readOnly = true)
     public IPage<GetBarPostsVo> getBarPosts(Integer barId, Integer page, LoginUser loginUser)
@@ -50,6 +52,7 @@ public class BarPostService {
                     ErrorCode.VALIDATION_FAILED, "页数信息错误");
         }
 
+        access.requireRead(barId, loginUser);
         if (!ContentVisibility.isBarVisible(barMapper.selectById(barId))) {
             throw new BusinessException(ErrorCode.BAR_NOT_FOUND);
         }

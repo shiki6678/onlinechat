@@ -1,6 +1,7 @@
 package org.example.onlinechat.post.service;
 
 import lombok.RequiredArgsConstructor;
+import org.example.onlinechat.bar.service.BarAccessService;
 import org.example.onlinechat.common.LoginUser;
 import org.example.onlinechat.common.RedisCommonString;
 import org.example.onlinechat.common.exception.BusinessException;
@@ -25,6 +26,7 @@ public class PostLikeService {
     private final PostMapper postMapper;
     private final TransactionTemplate transactionTemplate;
     private final NotificationService notificationService;
+    private final BarAccessService access;
 
     private static final DefaultRedisScript<List> POST_LIKE_SCRIPT = new DefaultRedisScript<>();
     static {
@@ -42,14 +44,15 @@ public class PostLikeService {
         }
         transactionTemplate.executeWithoutResult(tx -> {
             // 先确认帖子和吧均可访问，锁持有到关系、计数和通知一起提交。
-            Integer authorId = postMapper.lockLikeablePost(postId);
-            if (authorId == null) {
+            var target = postMapper.lockLikeablePost(postId);
+            if (target == null) {
                 throw new BusinessException(ErrorCode.POST_NOT_FOUND);
             }
+            access.requireWrite(target.barId(), userId);
             long version = applyLikeToRedis(postId, userId, status);
             // 从未点过赞时首次取消，无需创建空关系。
             if (version > 0) {
-                syncLikeToDatabase(postId, userId, status, version, authorId);
+                syncLikeToDatabase(postId, userId, status, version, target.authorId());
             }
         });
     }

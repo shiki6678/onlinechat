@@ -79,7 +79,7 @@ class RecommendServiceTests {
             var source = new SingleConnectionDataSource(connection, true);
             var db = new JdbcTemplate(source);
             // 同一连接内用临时表遮蔽业务表，断开连接即清理。
-            for (String table : List.of("post", "bar")) {
+            for (String table : List.of("post", "bar", "bar_blacklist")) {
                 db.execute("CREATE TEMPORARY TABLE recommend_template LIKE " + table);
                 db.execute("CREATE TEMPORARY TABLE " + table + " LIKE recommend_template");
                 db.execute("DROP TEMPORARY TABLE recommend_template");

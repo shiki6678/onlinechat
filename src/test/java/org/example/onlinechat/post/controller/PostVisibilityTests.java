@@ -574,7 +574,7 @@ class PostVisibilityTests {
                 likeQueries++;
                 return Integer.valueOf(12).equals(args[0]) && List.of(3, 9).contains(args[1]);
             });
-            return new PostService(posts, bars, users, comments, likes);
+            return new PostService(posts, bars, users, comments, likes, org.mockito.Mockito.mock(org.example.onlinechat.bar.service.BarAccessService.class));
         }
         // 本套件的隔离帖子没有评论；真实关联清理和回滚由临时表集成检查验证。
         @Bean CommentMapper comments() {
