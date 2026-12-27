@@ -122,6 +122,8 @@ public class PostService {
         getPostDetail.setLikeCount(post.getLikeCount() == null ? 0L : post.getLikeCount());
         getPostDetail.setLiked(signedIn && postLikeMapper.hasLiked(postId, userId));
         getPostDetail.setCanLike(signedIn && isPublic);
+        getPostDetail.setCanManage(signedIn && (userId.equals(bar.getCreateId())
+                || Integer.valueOf(1).equals(loginUser.role())));
 
         User user=userMapper.selectById(post.getAuthorId());
         PostAuthorVo author=new PostAuthorVo();

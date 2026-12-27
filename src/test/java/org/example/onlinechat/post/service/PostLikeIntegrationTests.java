@@ -358,6 +358,14 @@ class PostLikeIntegrationTests {
         }
 
         @Test
+        void managementLinksAreOnlyForBarOwnerOrAdmin() {
+            assertTrue(posts.getPostDetail(12, USER).isCanManage());
+            assertTrue(posts.getPostDetail(12, new LoginUser(4, 1)).isCanManage());
+            assertFalse(posts.getPostDetail(12, reader).isCanManage());
+            assertFalse(posts.getPostDetail(12, null).isCanManage());
+        }
+
+        @Test
         void blacklistProtectsDirectRequestsAndPagedLists() {
             db.update("INSERT INTO bar_blacklist(bar_id,user_id,status) VALUES(7,4,0)");
             assertEquals(0, home.getRecommend(1, "latest", reader).getTotal());
