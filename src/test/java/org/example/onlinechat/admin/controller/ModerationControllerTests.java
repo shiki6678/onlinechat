@@ -33,7 +33,7 @@ class ModerationControllerTests {
     @Configuration(proxyBeanMethods = false)
     @EnableWebSecurity
     @EnableWebMvc
-    @Import({SecurityConfig.class, BarModerationController.class, PostModerationController.class,
+    @Import({SecurityConfig.class, BarBlacklistController.class, BarModerationController.class, PostModerationController.class,
             CommentModerationController.class, ModerationQueryController.class, UserModerationController.class,
             GlobalExceptionHandle.class})
     static class Config {
@@ -43,6 +43,7 @@ class ModerationControllerTests {
         @Bean CommentModerationService comments() { return mock(CommentModerationService.class); }
         @Bean ModerationQueryService queries() { return mock(ModerationQueryService.class); }
         @Bean UserModerationService users() { return mock(UserModerationService.class); }
+        @Bean BarBlacklistService blacklist() { return mock(BarBlacklistService.class); }
     }
 
     private final AnnotationConfigWebApplicationContext context = new AnnotationConfigWebApplicationContext();
@@ -75,6 +76,18 @@ class ModerationControllerTests {
         mvc.perform(post(logout).with(authentication(login(admin))).with(csrf())).andExpect(status().isOk());
         verify(context.getBean(UserModerationService.class)).forceLogout(2, null, admin);
         verify(context.getBean(UserModerationService.class)).updateStatus(2, new ModerationStatusDto(0, null), admin);
+    }
+
+    @Test
+    void barBlacklistRequiresSessionCsrfAndValidStatus() throws Exception {
+        var path = "/manage/bar/7/blacklist/3";
+        mvc.perform(get("/manage/blacklist")).andExpect(status().isUnauthorized());
+        mvc.perform(patch(path).with(authentication(login(viewer)))).andExpect(status().isForbidden());
+        mvc.perform(patch(path).with(authentication(login(viewer))).with(csrf())
+                .contentType("application/json").content("{\"status\":2}")).andExpect(status().isBadRequest());
+        mvc.perform(patch(path).with(authentication(login(viewer))).with(csrf())
+                .contentType("application/json").content("{\"status\":0}")).andExpect(status().isOk());
+        verify(context.getBean(BarBlacklistService.class)).update(7, 3, new ModerationStatusDto(0, null), viewer);
     }
 
     @AfterAll

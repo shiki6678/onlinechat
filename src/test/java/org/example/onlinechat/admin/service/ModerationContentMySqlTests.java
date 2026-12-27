@@ -12,6 +12,10 @@ import org.example.onlinechat.config.AliOSSUtils;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.example.onlinechat.bar.mapper.BarMapper;
+import org.example.onlinechat.bar.mapper.BarBlacklistMapper;
+import org.example.onlinechat.bar.service.BarAccessService;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
 import org.example.onlinechat.common.LoginUser;
 import org.example.onlinechat.common.exception.BusinessException;
 import org.example.onlinechat.common.exception.ErrorCode;
@@ -57,7 +61,9 @@ class ModerationContentMySqlTests {
     private final LoginUser outsider = new LoginUser(3);
     private final ModerationStatusDto block = new ModerationStatusDto(0, "reason");
     private final ModerationStatusDto restore = new ModerationStatusDto(1, null);
-    private final List<String> tables = List.of("moderation_log", "comment", "post", "bar", "user");
+    private final List<String> tables = List.of("moderation_log", "bar_blacklist", "comment", "post", "bar", "user");
+    private final StringRedisTemplate redis = mock(StringRedisTemplate.class);
+    private final ValueOperations<String,String> values = mock(ValueOperations.class);
     private Connection connection;
     private JdbcTemplate db;
     private AnnotationConfigApplicationContext context;
@@ -88,7 +94,7 @@ class ModerationContentMySqlTests {
         factory.setConfiguration(new MybatisConfiguration());
         var session = new SqlSessionTemplate(factory.getObject());
         context = new AnnotationConfigApplicationContext();
-        for (var type : List.of(ModerationLogMapper.class, BarMapper.class, UserMapper.class,
+        for (var type : List.of(ModerationLogMapper.class, BarMapper.class, BarBlacklistMapper.class, UserMapper.class,
                 PostMapper.class, CommentMapper.class, ModerationQueryMapper.class)) {
             session.getConfiguration().addMapper(type);
             context.getBeanFactory().registerSingleton(type.getSimpleName(), session.getMapper(type));
@@ -106,6 +112,8 @@ class ModerationContentMySqlTests {
                 BarModerationService.class, PostModerationService.class, CommentModerationService.class,
                 ModerationQueryService.class, UserModerationService.class, UserSessionService.class);
         context.getBeanFactory().registerSingleton("devices", devices);
+        context.getBeanFactory().registerSingleton("redis", redis);
+        context.register(BarBlacklistService.class, BarAccessService.class);
         context.refresh();
         accounts = context.getBean(UserModerationService.class);
         bars = context.getBean(BarModerationService.class);
@@ -120,6 +128,8 @@ class ModerationContentMySqlTests {
     @BeforeEach
     void reset() {
         org.mockito.Mockito.reset(devices);
+        org.mockito.Mockito.reset(redis, values);
+        when(redis.opsForValue()).thenReturn(values);
         for (String table : tables) db.update("DELETE FROM " + table);
         db.update("""
                 INSERT INTO user(user_id,email,username,password,role) VALUES
@@ -219,6 +229,40 @@ class ModerationContentMySqlTests {
                 () -> accounts.updateStatus(2, restore, admin)).getErrorCode());
         assertTrue(accounts.updateStatus(2, block, admin).isCleanupComplete());
         assertEquals(1, number("SELECT count(*) FROM moderation_log"));
+    }
+
+    @Test
+    void scopedBlacklistChecksOwnershipAndAuditsOnlyChanges() {
+        var service = context.getBean(BarBlacklistService.class);
+        var access = context.getBean(BarAccessService.class);
+        var global = new ModerationQuery(null, null, null, null, null, null);
+        assertThrows(BusinessException.class, () -> service.list(owner, global));
+        assertThrows(BusinessException.class, () -> service.update(8, 2, block, owner));
+        assertThrows(BusinessException.class, () -> service.update(7, 1, block, owner));
+        assertThrows(BusinessException.class, () -> service.update(7, 2, block, admin));
+        service.update(7, 3, block, owner);
+        verify(values).set("bar:blacklist:{7}:3", "1", java.time.Duration.ofMinutes(1));
+        service.update(7, 3, block, owner);
+        assertEquals(1, service.list(admin, global).getTotal());
+        assertEquals(3, service.list(owner, new ModerationQuery(1,7,null,"oth",null,null)).getRecords().getFirst().userId());
+        assertThrows(BusinessException.class, () -> access.requireRead(7, outsider));
+        assertThrows(BusinessException.class, () -> access.requireWrite(7, 3));
+        access.requireRead(8, outsider);
+        access.requireRead(7, null);
+        failLog(() -> service.update(7, 3, restore, admin));
+        verify(redis, never()).delete(anyString());
+        assertEquals(0, number("SELECT status FROM bar_blacklist"));
+        service.update(7, 3, restore, admin);
+        verify(redis).delete("bar:blacklist:{7}:3");
+        service.update(7, 3, restore, owner);
+        access.requireWrite(7, 3);
+        assertEquals(0, service.list(admin, global).getTotal());
+        assertEquals(List.of(3, 4), db.queryForList("SELECT action_type FROM moderation_log WHERE bar_id=7 "
+                + "AND target_id=3 ORDER BY log_id", Integer.class));
+        when(redis.hasKey(anyString())).thenReturn(true);
+        assertThrows(BusinessException.class, () -> access.requireRead(7, outsider));
+        when(redis.hasKey(anyString())).thenThrow(new org.springframework.data.redis.RedisConnectionFailureException("offline"));
+        access.requireRead(7, outsider);
     }
 
     private int number(String sql) {

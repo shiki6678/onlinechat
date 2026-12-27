@@ -9,6 +9,7 @@ public enum ErrorCode {
     REQUEST_INVALID("请求格式或参数不正确"),
     VALIDATION_FAILED("参数校验失败"),
     NO_PERMISSION("无权操作"),
+    BAR_ACCESS_DENIED("你已被限制访问该吧"),
     INVALID_CREDENTIALS("邮箱或密码错误"),
     CSRF_INVALID("页面凭证已失效，请刷新后重试"),
     AUTH_REQUIRED("请先登录"),

@@ -190,6 +190,7 @@ public class GlobalExceptionHandle {
                  AVATAR_TYPE_UNSUPPORTED -> 400;
 
             case NO_PERMISSION,
+                 BAR_ACCESS_DENIED,
                  CSRF_INVALID -> 403;
 
 

@@ -6,6 +6,8 @@ import lombok.RequiredArgsConstructor;
 @Getter
 @RequiredArgsConstructor
 public enum RedisCommonString {
+    /** String，后缀 {barId}:userId，仅缓存受限关系。 */
+    BAR_BLACKLIST("bar:blacklist:"),
 
     /** Set，后缀 {postId}，成员为已点赞该帖的 userId。 */
     USER_LIKE_KEY("like:users:"),
