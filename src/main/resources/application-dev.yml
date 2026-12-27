@@ -1,0 +1,16 @@
+spring:
+  config:
+    # 仅开发环境读取后端工作目录的本地文件。系统环境变量优先。
+    import: "optional:file:./.env[.properties]"
+  datasource:
+    url: ${DB_URL:jdbc:mysql://localhost:3306/heavyrain}
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      password: ${REDIS_PASSWORD:}
+
+server:
+  servlet:
+    session:
+      cookie:
+        secure: false

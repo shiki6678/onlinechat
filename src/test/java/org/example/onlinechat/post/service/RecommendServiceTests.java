@@ -2,6 +2,7 @@ package org.example.onlinechat.post.service;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
+import org.example.onlinechat.support.IntegrationSettings;
 import org.example.onlinechat.bar.mapper.BarMapper;
 import org.example.onlinechat.common.LoginUser;
 import org.example.onlinechat.common.exception.GlobalExceptionHandle;
@@ -15,16 +16,12 @@ import org.example.onlinechat.user.pojo.entity.User;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.mybatis.spring.SqlSessionTemplate;
-import org.springframework.boot.env.YamlPropertySourceLoader;
-import org.springframework.core.env.StandardEnvironment;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
-import java.sql.DriverManager;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -71,11 +68,7 @@ class RecommendServiceTests {
     @Test
     @EnabledIfSystemProperty(named = "verify.recommend", matches = "true")
     void mysqlOrdersOnlyPublicPostsAndBreaksTiesAcrossPages() throws Exception {
-        var env = new StandardEnvironment();
-        new YamlPropertySourceLoader().load("recommend", new ClassPathResource("application.yml"))
-                .forEach(env.getPropertySources()::addLast);
-        try (var connection = DriverManager.getConnection(env.getRequiredProperty("spring.datasource.url"),
-                env.getRequiredProperty("spring.datasource.username"), env.getProperty("spring.datasource.password", ""))) {
+        try (var connection = IntegrationSettings.mysql()) {
             var source = new SingleConnectionDataSource(connection, true);
             var db = new JdbcTemplate(source);
             // 同一连接内用临时表遮蔽业务表，断开连接即清理。

@@ -2,6 +2,7 @@ package org.example.onlinechat.notification.service;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
+import org.example.onlinechat.support.IntegrationSettings;
 import org.example.onlinechat.notification.mapper.NotificationMapper;
 import org.example.onlinechat.notification.pojo.vo.NotificationVo;
 import org.example.onlinechat.common.LoginUser;
@@ -16,9 +17,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.mybatis.spring.SqlSessionTemplate;
-import org.springframework.beans.factory.config.YamlPropertiesFactoryBean;
-import org.springframework.core.env.StandardEnvironment;
-import org.springframework.core.io.FileSystemResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
@@ -27,7 +25,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
-import java.sql.DriverManager;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -42,14 +39,7 @@ class NotificationMySqlTests {
 
     @BeforeEach
     void setup() throws Exception {
-        var yaml = new YamlPropertiesFactoryBean();
-        yaml.setResources(new FileSystemResource("src/main/resources/application.yml"));
-        var config = yaml.getObject();
-        var env = new StandardEnvironment();
-        connection = DriverManager.getConnection(
-                env.resolveRequiredPlaceholders(config.getProperty("spring.datasource.url")),
-                env.resolveRequiredPlaceholders(config.getProperty("spring.datasource.username")),
-                env.resolveRequiredPlaceholders(config.getProperty("spring.datasource.password", "")));
+        connection = IntegrationSettings.mysql();
         // 仅在当前连接创建同名临时表，所有 Mapper 和 JDBC 操作共享这条连接。
         source = new SingleConnectionDataSource(connection, true);
         jdbc = new JdbcTemplate(source);

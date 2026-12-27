@@ -2,6 +2,7 @@ package org.example.onlinechat.post.service;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
+import org.example.onlinechat.support.IntegrationSettings;
 import org.example.onlinechat.common.LoginUser;
 import org.example.onlinechat.bar.service.BarAccessService;
 import org.example.onlinechat.bar.mapper.BarBlacklistMapper;
@@ -21,9 +22,6 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mybatis.spring.SqlSessionTemplate;
-import org.springframework.boot.env.YamlPropertySourceLoader;
-import org.springframework.core.env.StandardEnvironment;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -34,7 +32,6 @@ import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.util.List;
 import java.util.UUID;
 
@@ -58,11 +55,7 @@ class PostLikeIntegrationTests {
 
     @BeforeAll
     static void start() throws Exception {
-        var env = new StandardEnvironment();
-        new YamlPropertySourceLoader().load("test", new ClassPathResource("application.yml"))
-                .forEach(env.getPropertySources()::addLast);
-        connection = DriverManager.getConnection(env.getRequiredProperty("spring.datasource.url"),
-                env.getRequiredProperty("spring.datasource.username"), env.getProperty("spring.datasource.password", ""));
+        connection = IntegrationSettings.mysql();
         var source = new SingleConnectionDataSource(connection, true);
         db = new JdbcTemplate(source);
         for (String table : List.of("bar_blacklist", "post", "post_like", "notifications", "bar", "user", "comment")) {
@@ -95,7 +88,7 @@ class PostLikeIntegrationTests {
         config.addMapper(CommentMapper.class);
         session = new SqlSessionTemplate(bean.getObject());
         var likeMapper = session.getMapper(PostLikeMapper.class);
-        factory = new LettuceConnectionFactory("localhost", 6379);
+        factory = IntegrationSettings.redis();
         factory.afterPropertiesSet();
         redis = new StringRedisTemplate(factory);
         String prefix = "test:" + UUID.randomUUID() + ":";

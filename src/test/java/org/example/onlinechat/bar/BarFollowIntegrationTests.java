@@ -2,6 +2,7 @@ package org.example.onlinechat.bar;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
+import org.example.onlinechat.support.IntegrationSettings;
 import org.example.onlinechat.bar.mapper.BarFollowMapper;
 import org.example.onlinechat.bar.mapper.BarMapper;
 import org.example.onlinechat.bar.pojo.dto.CreateBarDto;
@@ -23,9 +24,6 @@ import org.example.onlinechat.common.exception.ErrorCode;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.mybatis.spring.SqlSessionTemplate;
-import org.springframework.boot.env.YamlPropertySourceLoader;
-import org.springframework.core.env.StandardEnvironment;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.serializer.StringRedisSerializer;
@@ -35,7 +33,6 @@ import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.util.List;
 import java.util.UUID;
 
@@ -58,11 +55,7 @@ class BarFollowIntegrationTests {
 
     @BeforeAll
     static void setup() throws Exception {
-        var env = new StandardEnvironment();
-        new YamlPropertySourceLoader().load("barFollow", new ClassPathResource("application.yml"))
-                .forEach(env.getPropertySources()::addLast);
-        connection = DriverManager.getConnection(env.getRequiredProperty("spring.datasource.url"),
-                env.getRequiredProperty("spring.datasource.username"), env.getProperty("spring.datasource.password", ""));
+        connection = IntegrationSettings.mysql();
         var source = new SingleConnectionDataSource(connection, true);
         db = new JdbcTemplate(source);
         tx = new TransactionTemplate(new DataSourceTransactionManager(source));
@@ -91,7 +84,7 @@ class BarFollowIntegrationTests {
         config.addMapper(PostLikeMapper.class);
         var session = new SqlSessionTemplate(bean.getObject());
         mapper = session.getMapper(BarFollowMapper.class);
-        factory = new LettuceConnectionFactory("localhost", 6379);
+        factory = IntegrationSettings.redis();
         factory.afterPropertiesSet();
         redis = new StringRedisTemplate(factory);
         String prefix = "test:barFollow:" + UUID.randomUUID() + ":";

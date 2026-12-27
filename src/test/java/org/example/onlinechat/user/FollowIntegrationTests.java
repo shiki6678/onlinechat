@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
 import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
 import com.baomidou.mybatisplus.extension.plugins.inner.PaginationInnerInterceptor;
 import com.baomidou.mybatisplus.annotation.DbType;
+import org.example.onlinechat.support.IntegrationSettings;
 import org.example.onlinechat.common.LoginUser;
 import org.example.onlinechat.common.exception.BusinessException;
 import org.example.onlinechat.notification.mapper.NotificationMapper;
@@ -14,9 +15,6 @@ import org.example.onlinechat.user.service.FollowService;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.mybatis.spring.SqlSessionTemplate;
-import org.springframework.boot.env.YamlPropertySourceLoader;
-import org.springframework.core.env.StandardEnvironment;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -42,11 +40,7 @@ class FollowIntegrationTests {
             "followers:{4}", "follow:ver:{3}", "follow:ver:{4}");
     @BeforeAll
     static void setup() throws Exception {
-        var env = new StandardEnvironment();
-        new YamlPropertySourceLoader().load("follow", new ClassPathResource("application.yml"))
-                .forEach(env.getPropertySources()::addLast);
-        connection = DriverManager.getConnection(env.getRequiredProperty("spring.datasource.url"),
-                env.getRequiredProperty("spring.datasource.username"), env.getProperty("spring.datasource.password", ""));
+        connection = IntegrationSettings.mysql();
         var source = new SingleConnectionDataSource(connection, true);
         db = new JdbcTemplate(source);
         for (String table : List.of("user", "user_follow", "notifications")) {
@@ -62,7 +56,7 @@ class FollowIntegrationTests {
         config.addMapper(FollowMapper.class); config.addMapper(UserMapper.class);
         config.addMapper(NotificationMapper.class);
         var session = new SqlSessionTemplate(bean.getObject()); mapper = session.getMapper(FollowMapper.class);
-        factory = new LettuceConnectionFactory("localhost", 6379); factory.afterPropertiesSet();
+        factory = IntegrationSettings.redis(); factory.afterPropertiesSet();
         redis = new StringRedisTemplate(factory);
         String prefix = "test:follow:" + UUID.randomUUID() + ":";
         redis.setKeySerializer(new StringRedisSerializer() {

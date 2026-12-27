@@ -2,6 +2,7 @@ package org.example.onlinechat.admin.service;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
+import org.example.onlinechat.support.IntegrationSettings;
 import org.example.onlinechat.admin.mapper.ModerationLogMapper;
 import org.example.onlinechat.auth.mapper.LoginMapper;
 import org.springframework.session.FindByIndexNameSessionRepository;
@@ -19,10 +20,7 @@ import org.example.onlinechat.user.mapper.UserMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.mybatis.spring.SqlSessionTemplate;
-import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
-import org.springframework.core.env.StandardEnvironment;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -44,12 +42,10 @@ class ModerationConcurrencyTests {
 
     @Test
     void concurrentRestoreAndDeletionRecheckTheLockedPost() throws Exception {
-        var env = new StandardEnvironment();
-        new YamlPropertySourceLoader().load("test", new ClassPathResource("application.yml"))
-                .forEach(env.getPropertySources()::addLast);
+        var env = IntegrationSettings.load();
         String url = env.getRequiredProperty("spring.datasource.url");
         String username = env.getRequiredProperty("spring.datasource.username");
-        String password = env.getProperty("spring.datasource.password", "");
+        String password = env.getRequiredProperty("spring.datasource.password");
         var setup = new JdbcTemplate(new DriverManagerDataSource(url, username, password));
         String schema = "test_moderation_" + UUID.randomUUID().toString().replace("-", "");
         setup.execute("CREATE DATABASE " + schema);

@@ -3,6 +3,7 @@ package org.example.onlinechat.post.service;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
 import org.apache.ibatis.session.SqlSessionFactory;
+import org.example.onlinechat.support.IntegrationSettings;
 import org.example.onlinechat.bar.mapper.BarMapper;
 import org.example.onlinechat.config.MybatisPlusConfig;
 import org.example.onlinechat.common.LoginUser;
@@ -19,9 +20,7 @@ import org.example.onlinechat.user.mapper.UserMapper;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.mybatis.spring.SqlSessionTemplate;
-import org.springframework.beans.factory.config.YamlPropertiesFactoryBean;
 import org.springframework.context.annotation.*;
-import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -35,8 +34,6 @@ import javax.sql.DataSource;
 import java.lang.reflect.Proxy;
 import java.lang.reflect.InvocationTargetException;
 import java.sql.Connection;
-import java.sql.DriverManager;
-import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -53,15 +50,7 @@ class CommentCounterMySqlTests {
 
     @BeforeAll
     static void start() throws Exception {
-        var yaml = new YamlPropertiesFactoryBean();
-        yaml.setResources(new FileSystemResource("src/main/resources/application.yml"));
-        var config = yaml.getObject();
-        var environment = new StandardEnvironment();
-        var auth = new Properties();
-        auth.setProperty("user", environment.resolveRequiredPlaceholders(config.getProperty("spring.datasource.username")));
-        auth.setProperty("password", environment.resolveRequiredPlaceholders(config.getProperty("spring.datasource.password", "")));
-        auth.setProperty("connectTimeout", "5000"); auth.setProperty("socketTimeout", "10000");
-        connection = DriverManager.getConnection(environment.resolveRequiredPlaceholders(config.getProperty("spring.datasource.url")), auth);
+        connection = IntegrationSettings.mysql();
         try {
             // 同名临时表仅在这条连接内遮蔽业务表，关闭连接自动销毁；不复制业务数据。
             try (var statement = connection.createStatement()) {

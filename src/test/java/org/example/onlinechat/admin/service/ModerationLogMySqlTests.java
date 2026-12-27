@@ -2,6 +2,7 @@ package org.example.onlinechat.admin.service;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
+import org.example.onlinechat.support.IntegrationSettings;
 import org.example.onlinechat.admin.enums.ModerationActionType;
 import org.example.onlinechat.admin.enums.OperatorRole;
 import org.example.onlinechat.admin.mapper.ModerationLogMapper;
@@ -11,10 +12,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.mybatis.spring.SqlSessionTemplate;
-import org.springframework.beans.factory.config.YamlPropertiesFactoryBean;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
-import org.springframework.core.env.StandardEnvironment;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -26,7 +24,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.util.List;
 import java.util.Map;
 
@@ -45,14 +42,7 @@ class ModerationLogMySqlTests {
 
     @BeforeEach
     void setUp() throws Exception {
-        var yaml = new YamlPropertiesFactoryBean();
-        yaml.setResources(new ClassPathResource("application.yml"));
-        var config = yaml.getObject();
-        var env = new StandardEnvironment();
-        connection = DriverManager.getConnection(
-                env.resolveRequiredPlaceholders(config.getProperty("spring.datasource.url")),
-                env.resolveRequiredPlaceholders(config.getProperty("spring.datasource.username")),
-                env.resolveRequiredPlaceholders(config.getProperty("spring.datasource.password", "")));
+        connection = IntegrationSettings.mysql();
         var source = new SingleConnectionDataSource(connection, true);
         jdbc = new JdbcTemplate(source);
         // 业务更新和日志共用同一连接。确认同名临时表覆盖正式表后才允许写入。

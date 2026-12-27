@@ -2,6 +2,7 @@ package org.example.onlinechat.admin.service;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
+import org.example.onlinechat.support.IntegrationSettings;
 import org.example.onlinechat.admin.mapper.ModerationLogMapper;
 import org.example.onlinechat.admin.mapper.ModerationQueryMapper;
 import org.example.onlinechat.admin.pojo.dto.ModerationQuery;
@@ -26,10 +27,7 @@ import org.example.onlinechat.post.mapper.CommentMapper;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.mybatis.spring.SqlSessionTemplate;
-import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
-import org.springframework.core.env.StandardEnvironment;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -38,7 +36,6 @@ import org.springframework.transaction.annotation.EnableTransactionManagement;
 import tools.jackson.databind.ObjectMapper;
 
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.util.List;
 import java.util.Map;
 import org.springframework.session.MapSession;
@@ -73,11 +70,7 @@ class ModerationContentMySqlTests {
 
     @BeforeAll
     void start() throws Exception {
-        var env = new StandardEnvironment();
-        new YamlPropertySourceLoader().load("test", new ClassPathResource("application.yml"))
-                .forEach(env.getPropertySources()::addLast);
-        connection = DriverManager.getConnection(env.getRequiredProperty("spring.datasource.url"),
-                env.getRequiredProperty("spring.datasource.username"), env.getProperty("spring.datasource.password", ""));
+        connection = IntegrationSettings.mysql();
         var source = new SingleConnectionDataSource(connection, true);
         db = new JdbcTemplate(source);
         for (String table : tables) {

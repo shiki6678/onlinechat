@@ -1,5 +1,6 @@
-#  数据库
 spring:
+  profiles:
+    default: dev
   session:
     timeout: 30m
     data:
@@ -18,27 +19,35 @@ spring:
           max-idle: 8
           min-idle: 0
           max-wait: 100ms
-      host: localhost
-      port: 6379
+      connect-timeout: 3s
+      timeout: 3s
+      port: ${REDIS_PORT:6379}
+      database: ${REDIS_DATABASE:0}
   datasource:
-    url: jdbc:mysql://localhost:3306/heavyrain
     driver-class-name: com.mysql.cj.jdbc.Driver
-    username: root
-    password: 241023
-#qq短信发送
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:10}
+      minimum-idle: 2
+      connection-timeout: 10000
+      validation-timeout: 3000
   mail:
-    host: smtp.qq.com
-    port: 465
-    username: 1851569962@qq.com
-    password: mjyfyvujqkoyefhb
+    host: ${MAIL_HOST:smtp.qq.com}
+    port: ${MAIL_PORT:465}
+    username: ${MAIL_USERNAME}
+    password: ${MAIL_PASSWORD}
     properties:
       mail:
+        debug: false
         smtp:
           auth: true
           ssl:
             enable: true
-            required: false
-        debug: true
+            checkserveridentity: true
+          connectiontimeout: 5000
+          timeout: 10000
+          writetimeout: 10000
   servlet:
     multipart:
       max-file-size: 2MB
@@ -51,13 +60,9 @@ server:
         http-only: true
         same-site: lax
         path: /
-        secure: false
+        secure: true
 
-#mybatis
 mybatis-plus:
   configuration:
-    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
     map-underscore-to-camel-case: true
-
-
-
