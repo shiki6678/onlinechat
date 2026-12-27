@@ -24,11 +24,33 @@
 | GET 路径 | 可用筛选条件 | 关键词匹配 |
 | --- | --- | --- |
 | `/admin/bars` | barId、status、keyword | 吧名 |
+| `/admin/users` | userId、status、role、keyword | 用户昵称 |
 | `/manage/posts` | barId、postId、status、keyword | 标题和正文 |
 | `/manage/comments` | barId、postId、status、keyword | 评论和回复正文 |
 | `/manage/logs` | barId、actionType、keyword | 操作原因和操作人昵称 |
 
 管理列表保留作者隐藏帖的管理信息，隐藏标题、正文及其评论正文，关键词搜索也不会匹配这些文字。作者已删除的评论不出现在管理列表。日志的 `beforeValue` 和 `afterValue` 是 JSON 字符串。操作码沿用 ModerationActionType，11 修改吧资料，12/13 屏蔽和恢复吧，23/24 屏蔽和恢复帖子，31/32 屏蔽和恢复评论。
+
+## 全局账号管理
+
+仅平台管理员可以查询用户管理列表和操作普通账号，包括兼任吧主的普通账号。不能操作自己或其他平台管理员。封禁不修改帖子、评论、吧的状态及吧主归属。
+
+列表中 `role` 为 0 普通用户、1 管理员，`status` 为 0 封禁、1 正常。每条返回 userId、username、avatar、maskedEmail、status、role、createTime、lastLogin 和 canBan、canUnban、canForceLogout。写接口重新校验操作人与目标账号。
+
+| 请求 | 请求体 | 行为 |
+| --- | --- | --- |
+| `PATCH /admin/user/{userId}/status` | `{"status":0,"reason":"违规"}` | 封禁并清理所有设备的登录会话，日志动作 1 |
+| `PATCH /admin/user/{userId}/status` | `{"status":1}` | 解封后需要重新登录，日志动作 2 |
+| `POST /admin/user/{userId}/force-logout` | 可省略或传 `{"reason":"账号保护"}` | 仅正常账号，清理已有会话，允许立即重新登录，日志动作 5 |
+
+写请求携带 CSRF Token，reason 可选，最长 500 字。成功响应的 data 包含 status、sessionCount、revokedCount、cleanupComplete。重复设置同一状态或对离线账号执行下线不重复写日志。全局日志 barId 为空，动作 5 记录请求清理的会话数，实际结果以接口响应为准。接口和管理日志都不返回会话标识。
+
+### 部署和失败处理
+
+1. 在已有管理日志表上执行一次 `docs/sql/add-force-logout.sql`。用户表无需变更。所有实例统一切换到 `onlinechat:session:indexed`，旧会话自然过期，用户需重新登录。避免新旧实例同时提供登录服务。
+2. 登录建会话和管理操作锁定同一用户行。登录时复核状态与角色并立即写入 Spring Session 用户索引。管理操作在锁内读取会话快照，状态和日志同一事务提交，回滚不清会话。索引读取失败时操作失败，可在 Redis 恢复后重试。
+3. 提交后按快照逐个删除会话，每个失败时重试一次。若 `cleanupComplete=false`，管理员应重试原操作。重复封禁会再次清理，解封时若仍有旧会话则返回 409 和 `SESSION_CLEANUP_REQUIRED`。独立强制下线重试会重新获取当时在线的设备。
+4. 未增加会话版本字段或逐请求校验过滤器。正在执行的请求不会被中断。若提交后进程中断或清理失败，残留会话仍可能可用，需重试清理。已有 `/auth/me` 会检查账号状态。已失效的 Cookie 访问受保护资源返回 401，仍有效的会话提交错误 CSRF Token 返回 403。
 
 ## 验证
 
@@ -37,4 +59,5 @@
 ```powershell
 mvn test "-Dtest=Moderation*Tests" "-Dverify.mysql=true"
 mvn test "-Dtest=ModerationConcurrencyTests" "-Dverify.moderationConcurrency=true"
+mvn test "-Dtest=AuthMeTests,IndexedSessionTests" "-Dverify.sessions=true"
 ```

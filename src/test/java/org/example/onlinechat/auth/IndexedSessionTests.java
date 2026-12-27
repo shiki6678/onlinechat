@@ -13,6 +13,15 @@ import org.springframework.session.Session;
 
 import java.util.List;
 import java.util.Set;
+import jakarta.servlet.http.Cookie;
+import java.util.Base64;
+import java.nio.charset.StandardCharsets;
+import org.springframework.session.web.http.SessionRepositoryFilter;
+import org.springframework.web.context.WebApplicationContext;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -20,6 +29,26 @@ import static org.junit.jupiter.api.Assertions.*;
 @EnabledIfSystemProperty(named = "verify.sessions", matches = "true")
 class IndexedSessionTests {
     @Autowired FindByIndexNameSessionRepository<? extends Session> sessions;
+    @Autowired SessionRepositoryFilter<?> sessionFilter;
+    @Autowired WebApplicationContext context;
+
+    @Test
+    void revokedCookieReturnsAuthRequiredOnReadAndOnStaleCsrfWrite() throws Exception {
+        var mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(sessionFilter).apply(springSecurity()).build();
+        Session session = login(9);
+        Cookie cookie = new Cookie("SESSION", Base64.getEncoder().encodeToString(
+                session.getId().getBytes(StandardCharsets.UTF_8)));
+        try {
+            mvc.perform(get("/admin/users").cookie(cookie)).andExpect(status().isForbidden());
+            mvc.perform(post("/admin/user/2/force-logout").cookie(cookie).header("X-CSRF-TOKEN", "wrong"))
+                    .andExpect(status().isForbidden()).andExpect(jsonPath("$.errorCode").value("CSRF_INVALID"));
+        } finally {
+            sessions.deleteById(session.getId());
+        }
+        mvc.perform(get("/admin/users").cookie(cookie)).andExpect(status().isUnauthorized());
+        mvc.perform(post("/admin/user/2/force-logout").cookie(cookie).header("X-CSRF-TOKEN", "old"))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.errorCode").value("AUTH_REQUIRED"));
+    }
 
     private Session login(int id) {
         Session session = sessions.createSession();

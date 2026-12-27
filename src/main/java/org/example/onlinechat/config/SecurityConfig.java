@@ -154,6 +154,12 @@ public class SecurityConfig {
                         })
 
                         .accessDeniedHandler((request, response, exception) -> {
+                            // 旧会话已失效时，写请求可能先被 CSRF 拦截。沿用前端 401 登录失效处理。
+                            if (exception instanceof CsrfException && request.getRequestedSessionId() != null
+                                    && !request.isRequestedSessionIdValid()) {
+                                writeSecurityError(response, 401, ErrorCode.AUTH_REQUIRED, objectMapper);
+                                return;
+                            }
                             ErrorCode code = exception instanceof CsrfException
                                     ? ErrorCode.CSRF_INVALID
                                     : ErrorCode.NO_PERMISSION;
