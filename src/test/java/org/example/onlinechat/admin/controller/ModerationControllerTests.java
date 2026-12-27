@@ -72,6 +72,10 @@ class ModerationControllerTests {
             mvc.perform(patch(path).with(authentication(login(admin)))).andExpect(status().isForbidden());
         }
         mvc.perform(get("/admin/bars").with(authentication(login(viewer)))).andExpect(status().isForbidden());
+        mvc.perform(get("/admin/users")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/admin/users").with(authentication(login(viewer)))).andExpect(status().isForbidden());
+        mvc.perform(get("/admin/users?role=2").with(authentication(login(admin)))).andExpect(status().isBadRequest());
+        mvc.perform(get("/admin/users?status=0").with(authentication(login(admin)))).andExpect(status().isOk());
         mvc.perform(patch("/admin/bar/7/status").with(authentication(login(viewer))).with(csrf()))
                 .andExpect(status().isForbidden());
         mvc.perform(patch("/admin/bar/7/status").with(authentication(login(admin))).with(csrf())

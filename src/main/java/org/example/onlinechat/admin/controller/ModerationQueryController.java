@@ -3,6 +3,7 @@ package org.example.onlinechat.admin.controller;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.example.onlinechat.admin.pojo.dto.ModerationQuery;
+import org.example.onlinechat.admin.pojo.dto.UserModerationQuery;
 import org.example.onlinechat.admin.service.ModerationQueryService;
 import org.example.onlinechat.common.LoginUser;
 import org.example.onlinechat.common.Result;
@@ -15,6 +16,11 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class ModerationQueryController {
     private final ModerationQueryService service;
+
+    @GetMapping("/admin/users")
+    public Result users(@Valid @ModelAttribute UserModerationQuery query, @AuthenticationPrincipal LoginUser viewer) {
+        return Result.success(service.users(viewer, query));
+    }
 
     @GetMapping("/admin/bars")
     public Result bars(@Valid @ModelAttribute ModerationQuery query, @AuthenticationPrincipal LoginUser viewer) {

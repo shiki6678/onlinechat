@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
 import org.example.onlinechat.admin.mapper.ModerationLogMapper;
 import org.example.onlinechat.admin.mapper.ModerationQueryMapper;
 import org.example.onlinechat.admin.pojo.dto.ModerationQuery;
+import org.example.onlinechat.admin.pojo.dto.UserModerationQuery;
 import org.example.onlinechat.admin.pojo.dto.ModerationStatusDto;
 import org.example.onlinechat.admin.pojo.dto.UpdateBarDto;
 import org.example.onlinechat.config.AliOSSUtils;
@@ -114,6 +115,26 @@ class ModerationContentMySqlTests {
                 """);
         db.update("INSERT INTO bar(bar_id,bar_name,create_id,status) VALUES(7,'first',2,1),(8,'second',3,1)");
         db.update("INSERT INTO post(post_id,bar_id,author_id,title,content,status) VALUES(12,7,3,'test','text',2)");
+    }
+
+    @Test
+    void usersAreAdminOnlyFilteredAndMasked() {
+        var service = context.getBean(ModerationQueryService.class);
+        var all = new UserModerationQuery(null, null, null, null, null);
+        assertThrows(BusinessException.class, () -> service.users(owner, all));
+        db.update("UPDATE user SET status=0 WHERE user_id=3");
+        var page = service.users(admin, all);
+        assertEquals(3, page.getTotal());
+        assertEquals(20, page.getSize());
+        var rows = page.getRecords();
+        assertTrue(rows.stream().noneMatch(row -> row.maskedEmail().contains("a@")));
+        assertTrue(rows.stream().filter(row -> row.role() == 1).noneMatch(row ->
+                row.canBan() || row.canUnban() || row.canForceLogout()));
+        var user = service.users(admin, new UserModerationQuery(1, 3, 0, 0, " oth ")).getRecords().getFirst();
+        assertTrue(user.canUnban());
+        assertFalse(user.canForceLogout());
+        assertEquals("***@test.invalid", user.maskedEmail());
+        assertEquals(0, service.users(admin, new UserModerationQuery(1, null, null, null, "%")).getTotal());
     }
 
     private int number(String sql) {
