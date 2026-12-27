@@ -1,6 +1,5 @@
 package org.example.onlinechat.common;
 
-
 import lombok.Data;
 import org.example.onlinechat.common.exception.ErrorCode;
 
@@ -10,21 +9,19 @@ public class Result {
     private String msg;
     private Object data;
     private String errorCode;
-public static Result success(){
-    Result result = new Result();
-    result.setCode(1);
-    result.setMsg("success");
-    result.setData(null);
-    return result;
-}
 
-public static Result success(Object data){
-    Result result = new Result();
-    result.setCode(1);
-    result.setMsg("success");
-    result.setData(data);
-    return result;
-}
+    public static Result success() {
+        return success(null);
+    }
+
+    public static Result success(Object data) {
+        Result result = new Result();
+        result.setCode(1);
+        result.setMsg("success");
+        result.setData(data);
+        return result;
+    }
+
     public static Result error(ErrorCode errorCode) {
         return error(errorCode, errorCode.getMessage());
     }
@@ -37,6 +34,4 @@ public static Result success(Object data){
         result.setData(null);
         return result;
     }
-
-
 }

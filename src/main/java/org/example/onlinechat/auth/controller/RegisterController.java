@@ -13,27 +13,22 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.Map;
-
 @RequiredArgsConstructor
 @RestController
 @RequestMapping("/register")
 public class RegisterController {
 
     private final RegisterService registerService;
+
     @PostMapping
-    public Result register(@RequestBody@Valid RegisterDto registerDto,
+    public Result register(@Valid @RequestBody RegisterDto registerDto,
                            HttpServletRequest request,
-                           HttpServletResponse response)//完成注册
-    {
-       return  Result.success(registerService.register(registerDto,request,response));
-
-
+                           HttpServletResponse response) {
+        return Result.success(registerService.register(registerDto, request, response));
     }
 
     @PostMapping("/email")
-    public Result email(@RequestBody@Valid EmailReqDto emailReqDto)//发送邮件
-    {
+    public Result email(@Valid @RequestBody EmailReqDto emailReqDto) {
         registerService.sendMail(emailReqDto);
         return Result.success();
     }

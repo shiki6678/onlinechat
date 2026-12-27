@@ -56,7 +56,6 @@ public class BarService {
 
         createBarVo.setBarAvatar(BAR_DEFAULT_AVATAR);
 
-
         return createBarVo;
     }
 
@@ -92,22 +91,18 @@ public class BarService {
     public IPage<GetBarDetailVo> created(Integer page, LoginUser viewer) {
         Integer userId = requireViewer(page, viewer);
         if (userId == null) return new Page<>(page, PAGE_SIZE);
-        var query = visibleBarsNewestFirst().eq(Bar::getCreateId, userId);
+        var query = createdBy(userId).orderByDesc(Bar::getCreateTime, Bar::getBarId);
         return toPage(barMapper.selectPage(new Page<>(page, PAGE_SIZE), query), userId);
     }
 
     @Transactional(readOnly = true)
     public BarCountsVo counts(int userId) {
-        long created = barMapper.selectCount(visibleBars().eq(Bar::getCreateId, userId));
+        long created = barMapper.selectCount(createdBy(userId));
         return new BarCountsVo(barMapper.followedBarCount(userId), created);
     }
 
-    private LambdaQueryWrapper<Bar> visibleBars() {
-        return new LambdaQueryWrapper<Bar>().eq(Bar::getStatus, 1);
-    }
-
-    private LambdaQueryWrapper<Bar> visibleBarsNewestFirst() {
-        return visibleBars().orderByDesc(Bar::getCreateTime, Bar::getBarId);
+    private LambdaQueryWrapper<Bar> createdBy(int userId) {
+        return BarAccessService.visibleBars(null).eq(Bar::getCreateId, userId);
     }
 
     private void validatePage(Integer page) {

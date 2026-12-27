@@ -1,6 +1,5 @@
 package org.example.onlinechat.auth.controller;
 
-
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
@@ -15,13 +14,12 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 @RestController
 public class LoginController {
-    //
     private final LoginService loginService;
-    @PostMapping("/login")
-    public Result login(   @Valid @RequestBody LoginDto dto,
-                           HttpServletRequest request,
-                           HttpServletResponse response){
 
-         return Result.success(loginService.login(dto,request,response));
+    @PostMapping("/login")
+    public Result login(@Valid @RequestBody LoginDto dto,
+                        HttpServletRequest request,
+                        HttpServletResponse response) {
+        return Result.success(loginService.login(dto, request, response));
     }
 }
