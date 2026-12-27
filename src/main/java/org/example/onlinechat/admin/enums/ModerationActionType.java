@@ -11,6 +11,7 @@ public enum ModerationActionType {
     UNBAN_USER(2, ModerationTargetType.USER),
     ADD_BAR_BLACKLIST(3, ModerationTargetType.USER),
     REMOVE_BAR_BLACKLIST(4, ModerationTargetType.USER),
+    FORCE_LOGOUT(5, ModerationTargetType.USER),
 
     UPDATE_BAR(11, ModerationTargetType.BAR),
     BLOCK_BAR(12, ModerationTargetType.BAR),

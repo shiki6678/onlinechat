@@ -51,6 +51,7 @@ class ModerationLogServiceTests {
 
     @ParameterizedTest
     @CsvSource({
+            "FORCE_LOGOUT,5,1,",
             "BAN_USER,1,1,", "UNBAN_USER,2,1,", "ADD_BAR_BLACKLIST,3,1,301", "REMOVE_BAR_BLACKLIST,4,1,301",
             "UPDATE_BAR,11,2,301", "BLOCK_BAR,12,2,301", "RESTORE_BAR,13,2,301",
             "BLOCK_POST,23,3,301", "RESTORE_POST,24,3,301", "BLOCK_COMMENT,31,4,301", "RESTORE_COMMENT,32,4,301"
@@ -108,14 +109,15 @@ class ModerationLogServiceTests {
     }
 
     @ParameterizedTest
-    @EnumSource(value = ModerationActionType.class, names = {"BAN_USER", "UNBAN_USER"})
+    @EnumSource(value = ModerationActionType.class, names = {"BAN_USER", "UNBAN_USER", "FORCE_LOGOUT"})
     void globalActionsCannotCarryBarId(ModerationActionType action) {
         reject(post().operatorRole(OperatorRole.ADMIN).actionType(action).build());
+        reject(post().operatorRole(OperatorRole.BAR_OWNER).actionType(action).barId(null).build());
     }
 
     @ParameterizedTest
     @EnumSource(value = ModerationActionType.class, mode = EnumSource.Mode.EXCLUDE,
-            names = {"BAN_USER", "UNBAN_USER"})
+            names = {"BAN_USER", "UNBAN_USER", "FORCE_LOGOUT"})
     void scopedActionsRequireBarId(ModerationActionType action) {
         reject(post().operatorRole(OperatorRole.ADMIN).actionType(action).barId(null).build());
     }

@@ -63,8 +63,9 @@ public class ModerationLogService {
         ModerationActionType action = dto.getActionType();
 
         if (action == ModerationActionType.BAN_USER
-                || action == ModerationActionType.UNBAN_USER) {
-            if (dto.getBarId() != null) {
+                || action == ModerationActionType.UNBAN_USER
+                || action == ModerationActionType.FORCE_LOGOUT) {
+            if (dto.getBarId() != null || dto.getOperatorRole() != OperatorRole.ADMIN) {
                 throw new BusinessException(ErrorCode.VALIDATION_FAILED);
             }
         } else {
